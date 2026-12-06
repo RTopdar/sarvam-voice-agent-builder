@@ -1,7 +1,10 @@
-import { Button, Snackbar, TableCell, TableRow, TextField } from "@mui/material";
+import Check from "@mui/icons-material/Check";
+import Close from "@mui/icons-material/Close";
+import EditOutlined from "@mui/icons-material/EditOutlined";
+import { IconButton, Snackbar, TableCell, TableRow, TextField, Tooltip, Typography } from "@mui/material";
 import { useState } from "react";
 import { errorMessage } from "../../lib/apiError";
-import { formatInr, perUnitIssue, toHuman, toPerUnit } from "../../lib/format";
+import { UNIT_INFO, formatInr, perUnitIssue, toHuman, toPerUnit } from "../../lib/format";
 import type { Price, PriceUpdate } from "../../types/api";
 import { useUpdatePriceMutation } from "./pricesApi";
 
@@ -34,28 +37,34 @@ export function PriceRow({ price }: { price: Price }) {
   const label = `${price.model_id} ${price.unit} ${price.plan_tier}`;
 
   return (
-    <TableRow hover>
+    <TableRow hover sx={{ "&:hover .row-actions, &:focus-within .row-actions": { opacity: 1 } }}>
+      <TableCell>{price.model_id}</TableCell>
       <TableCell>{price.plan_tier}</TableCell>
-      <TableCell>{price.unit}</TableCell>
-      <TableCell>
+      <TableCell align="right" className="num">
         {editing ? (
           <TextField size="small" label="Price" value={value} onChange={(e) => setValue(e.target.value)} error={!!err} helperText={err} slotProps={{ htmlInput: { "aria-label": `Price for ${label}` } }} />
         ) : formatInr(shownHuman)}
       </TableCell>
-      <TableCell>{price.effective_from}</TableCell>
-      <TableCell>
+      <TableCell><Typography variant="caption" color="text.secondary">{UNIT_INFO[price.unit].label.replace("₹", "INR")}</Typography></TableCell>
+      <TableCell className="num">{price.effective_from}</TableCell>
+      <TableCell className="num">
         {editing ? <TextField size="small" type="date" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ htmlInput: { "aria-label": `Effective to for ${label}` } }} /> : (price.effective_to ?? "open")}
       </TableCell>
       <TableCell>
         {editing ? <TextField size="small" value={note} onChange={(e) => setNote(e.target.value)} slotProps={{ htmlInput: { "aria-label": `Source note for ${label}` } }} /> : price.source_note}
       </TableCell>
-      <TableCell align="right">
+      <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
         {editing ? (
           <>
-            <Button size="small" onClick={() => void save()} disabled={state.isLoading} aria-label={`Save ${label}`}>Save</Button>
-            <Button size="small" onClick={cancel}>Cancel</Button>
+            <Tooltip title="Save"><span><IconButton size="small" onClick={() => void save()} disabled={state.isLoading} aria-label={`Save ${label}`}><Check fontSize="small" /></IconButton></span></Tooltip>
+            <Tooltip title="Cancel"><IconButton size="small" onClick={cancel} aria-label="Cancel"><Close fontSize="small" /></IconButton></Tooltip>
           </>
-        ) : <Button size="small" onClick={start} aria-label={`Edit ${label}`}>Edit</Button>}
+        ) : (
+          <Tooltip title="Edit">
+            <IconButton className="row-actions" size="small" onClick={start} aria-label={`Edit ${label}`}
+              sx={{ opacity: 0, transition: "opacity 150ms", "@media (hover: none)": { opacity: 1 }, "&:focus-visible": { opacity: 1 } }}><EditOutlined fontSize="small" /></IconButton>
+          </Tooltip>
+        )}
         <Snackbar open={saved} autoHideDuration={4000} onClose={(_, reason) => reason !== "clickaway" && setSaved(false)} message={`Saved ${label}`} />
       </TableCell>
     </TableRow>

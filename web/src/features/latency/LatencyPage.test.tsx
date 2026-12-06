@@ -22,7 +22,7 @@ it("over-budget e2e row is highlighted", async () => {
   mount();
   const cell = await screen.findByText("pipeline");
   expect(cell.closest("tr")).toHaveAttribute("data-over-budget", "true");
-  expect(screen.getByText("1500 ms (over budget)", { selector: "h5" })).toHaveAttribute("data-over-budget", "true");
+  expect(screen.getByText("Response gap p90 (e2e)").closest("[data-over-budget]")).toHaveAttribute("data-over-budget", "true");
 });
 
 it("table renders p50/p90/p95 and ok rate", async () => {
@@ -42,8 +42,8 @@ it("p90 column rendered", async () => {
 it("summary shows best p50 and worst p90", async () => {
   stubApi({ ...base, "GET /admin/latency": () => json(rows) });
   mount();
-  expect(await screen.findByText("200 ms", { selector: "h5" })).toBeInTheDocument();
-  expect(screen.getByText("800 ms", { selector: "h5" })).toBeInTheDocument();
+  expect(await screen.findByText("200")).toHaveClass("num");
+  expect(screen.getByText("800")).toBeInTheDocument();
 });
 
 it("empty state shown with no samples", async () => {
@@ -140,13 +140,14 @@ it("null percentiles render a dash", async () => {
 it("response gap card says no live data yet without e2e rows", async () => {
   stubApi({ ...base, "GET /admin/latency": () => json([rows[0]]) });
   mount();
-  expect(await screen.findByText("no live data yet")).toBeInTheDocument();
+  expect(await screen.findByText("No live data yet")).toBeInTheDocument();
 });
 
 it("over-budget gap card says so in text, not only colour", async () => {
   stubApi({ ...base, "GET /admin/latency": () => json(rows) });
   mount();
-  expect(await screen.findByText("1500 ms (over budget)")).toBeInTheDocument();
+  expect(await screen.findByText("1500")).toBeInTheDocument();
+  expect(screen.getAllByText("Over budget").length).toBeGreaterThan(0);
 });
 
 it("chart with data does not show the empty message", async () => {
@@ -155,4 +156,23 @@ it("chart with data does not show the empty message", async () => {
   expect(await screen.findByText(/ignores the Source filter/)).toBeInTheDocument();
   expect(calls.some((c) => c.key === "GET /admin/latency/series")).toBe(true);
   expect(screen.queryByText(/No TTFT samples/)).not.toBeInTheDocument();
+});
+
+it("chart offers a table alternative", async () => {
+  stubApi({ "GET /admin/latency": () => json([rows[0]]), "GET /admin/latency/series": () => json([{ day: "2026-12-01", ttft_p50: 300, ttft_p95: 500, n: 4 }]) });
+  mount();
+  await userEvent.click(await screen.findByRole("button", { name: "Show as table" }));
+  const table = screen.getByRole("table", { name: "TTFT per day" });
+  expect(within(table).getByText("2026-12-01")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Show as chart" }));
+  expect(screen.queryByRole("table", { name: "TTFT per day" })).toBeNull();
+});
+
+it("days presets are a toggle group; 7 days is the default", async () => {
+  stubApi({ "GET /admin/latency": () => json([rows[0]]), "GET /admin/latency/series": () => json([]) });
+  mount();
+  await screen.findByRole("table", { name: "Latency" });
+  expect(screen.getByRole("button", { name: "Last 7 days" })).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(screen.getByRole("button", { name: "Last 30 days" }));
+  expect(screen.getByRole("button", { name: "Last 30 days" })).toHaveAttribute("aria-pressed", "true");
 });

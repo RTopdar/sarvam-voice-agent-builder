@@ -38,3 +38,11 @@ it("kind filter shows only matching rows", async () => {
   expect(screen.getByText("Polite")).toBeInTheDocument();
   expect(screen.queryByText("Support rules")).not.toBeInTheDocument();
 });
+
+it("empty list shows a first-use state with a create action; loading shows skeleton rows", async () => {
+  stubApi({ "GET /admin/templates": () => json([]) });
+  mount();
+  expect(screen.getAllByTestId("skeleton-row").length).toBeGreaterThan(0);
+  expect(await screen.findByText("No templates yet")).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Create template" })).toHaveLength(2);
+});

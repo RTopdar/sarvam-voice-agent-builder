@@ -33,6 +33,7 @@ it("duplicate price 409 shows message", async () => {
   stubApi({ "GET /admin/prices": () => json(list), "POST /admin/prices": () => json({ detail: "Price already exists for this key" }, 409) });
   mount();
   await screen.findByText("₹0.25");
+  await userEvent.click(screen.getByRole("button", { name: "Add price" }));
   await userEvent.type(screen.getByLabelText(/Model id/), "m1");
   await userEvent.type(screen.getByLabelText(/^Value/), "1");
   await userEvent.type(screen.getByLabelText(/Effective from/), "2026-01-01");
@@ -105,6 +106,7 @@ it("cancel clears a stale server error", async () => {
 
 async function fillAdd(value: string, unit?: string) {
   await screen.findByText("₹0.25");
+  await userEvent.click(screen.getByRole("button", { name: "Add price" }));
   await userEvent.type(screen.getByLabelText(/Model id/), "m9");
   if (unit) {
     await userEvent.click(screen.getByLabelText("Unit"));
@@ -130,4 +132,20 @@ it("add form rejects a value that would be stored as zero", async () => {
   await fillAdd("0.001");
   expect(await screen.findByText(/rounds to zero/)).toBeInTheDocument();
   expect(calls.some((c) => c.key.startsWith("POST"))).toBe(false);
+});
+
+it("groups prices under unit-kind headings and shows human units", async () => {
+  stubApi({ "GET /admin/prices": () => json(list) });
+  mount();
+  expect(await screen.findByRole("heading", { name: "Language models" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Speech to text" })).toBeInTheDocument();
+  expect(screen.getByText("INR / min")).toBeInTheDocument();
+  expect(screen.getByText("₹0.25")).toHaveClass("num");
+});
+
+it("shows an empty state with an add action, and skeleton rows while loading", async () => {
+  stubApi({ "GET /admin/prices": () => json([]) });
+  mount();
+  expect(screen.getAllByTestId("skeleton-row").length).toBe(5);
+  expect(await screen.findByText("No prices yet")).toBeInTheDocument();
 });
