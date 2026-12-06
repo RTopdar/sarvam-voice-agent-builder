@@ -135,7 +135,7 @@ const components: Components<Theme> = {
 };
 
 export const theme = createTheme({
-  cssVariables: { colorSchemeSelector: "data" },
+  cssVariables: { colorSchemeSelector: '[data-mui-color-scheme="%s"]' },
   spacing: 4,
   shape: { borderRadius: 8 },
   colorSchemes: {
