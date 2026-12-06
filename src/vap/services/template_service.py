@@ -52,7 +52,6 @@ async def update_template(
 
 async def delete_template(session: AsyncSession, template_id: UUID) -> None:
     template = await get_template(session, template_id)
-    await repo.unlink_agents(session, template_id)
     await session.delete(template)
     await session.commit()
     log.info("template.deleted", template_id=str(template_id))

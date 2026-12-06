@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator  # noqa: E402
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy import event  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
@@ -34,6 +35,11 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine.sync_engine.pool = StaticPool(
         creator=engine.sync_engine.pool._creator,  # noqa: SLF001
     )
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _enable_foreign_keys(dbapi_connection: object, _record: object) -> None:
+        dbapi_connection.cursor().execute("PRAGMA foreign_keys=ON")  # type: ignore[attr-defined]
+
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
     yield make_session_factory(engine)

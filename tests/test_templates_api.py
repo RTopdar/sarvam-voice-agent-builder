@@ -1,4 +1,10 @@
+from uuid import UUID
+
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.models.agent import Agent
+from vap.models.app import App
 
 BASE = "/api/v1/admin/templates"
 PAYLOAD = {"name": "greeter", "kind": "instructions", "body": "Greet the caller warmly."}
@@ -47,3 +53,26 @@ async def test_patch_updates_and_rejects_empty(client: AsyncClient, admin_header
         f"{BASE}/{template_id}", json={"description": "new"}, headers=admin_headers
     )
     assert r.json()["description"] == "new"
+
+
+async def test_delete_template_keeps_agent_and_nulls_source(
+    client: AsyncClient, admin_headers: dict, session: AsyncSession
+) -> None:
+    template_id = (await client.post(BASE, json=PAYLOAD, headers=admin_headers)).json()["id"]
+    app = App(name="Demo", slug="demo")
+    session.add(app)
+    await session.commit()
+    agent = Agent(
+        app_id=app.id,
+        name="Greeter",
+        slug="greeter",
+        description="",
+        instructions="Greet the caller warmly.",
+        source_template_id=UUID(template_id),
+    )
+    session.add(agent)
+    await session.commit()
+
+    assert (await client.delete(f"{BASE}/{template_id}", headers=admin_headers)).status_code == 204
+    await session.refresh(agent)
+    assert agent.source_template_id is None

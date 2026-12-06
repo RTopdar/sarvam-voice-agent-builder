@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import Column, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, UniqueConstraint, Uuid
 from sqlalchemy.types import JSON
 from sqlmodel import Field, SQLModel
 
@@ -36,7 +36,10 @@ class Agent(IdTimestamps, table=True):
     model_name: str = DEFAULT_MODEL
     model_params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     is_orchestrator: bool = False
-    source_template_id: UUID | None = Field(default=None, foreign_key="prompt_template.id")
+    source_template_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(Uuid(), ForeignKey("prompt_template.id", ondelete="SET NULL"), nullable=True),
+    )
     version: int = 1
     is_active: bool = True
 
