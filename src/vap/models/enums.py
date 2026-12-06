@@ -50,8 +50,14 @@ class Stage(StrEnum):
     tts = "tts"
     eos = "eos"  # end-of-speech detection delay
     e2e = "e2e"  # response gap: caller stops speaking -> first audio byte
+    greet = "greet"  # greeting turn: session start -> first greeting audio byte
 
 
 class SampleSource(StrEnum):
     probe = "probe"
     live = "live"
+
+
+class TurnKind(StrEnum):
+    greeting = "greeting"
+    caller = "caller"

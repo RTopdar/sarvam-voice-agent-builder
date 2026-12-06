@@ -35,7 +35,7 @@ status: stable
 | `RunStatus` | `running`, `succeeded`, `failed` |
 | `TemplateKind` | prompt template kind (see [models_prompt_template](/doc/feature/models_prompt_template.md)) |
 | `PriceUnit` | `token_in`, `token_cached`, `token_out`, `stt_second`, `tts_char` ([models_price](/doc/feature/models_price.md)) |
-| `Stage` | `llm`, `stt`, `tts`, `eos` (end-of-speech delay), `e2e` (response gap) ([models_latency](/doc/feature/models_latency.md)) |
+| `Stage` | `llm`, `stt`, `tts`, `eos` (end-of-speech delay), `e2e` (response gap), `greet` (greeting: session start to first audio byte) ([models_latency](/doc/feature/models_latency.md)) |
 | `SampleSource` | `probe`, `live` ([models_latency](/doc/feature/models_latency.md)) |
 
 `LinkType` and `CitationMode` no longer exist in `enums.py` (their tables were removed or are unused).
@@ -52,3 +52,5 @@ status: stable
 - [Connector models](/doc/feature/models_connector.md)
 - [Conversation models](/doc/feature/models_conversation.md)
 - [Citation model](/doc/feature/models_citation.md)
+
+`TurnKind` is `greeting` or `caller`. `MessageRole` keeps `tool` and `system` in the Postgres type, but only `user` and `assistant` are stored.

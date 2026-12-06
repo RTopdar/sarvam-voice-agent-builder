@@ -61,12 +61,19 @@ async def update_price(session: AsyncSession, price_id: UUID, data: PriceUpdate)
     return price
 
 
+async def active_price_rows(
+    session: AsyncSession, model_id: str, on: date, plan_tier: str
+) -> dict[PriceUnit, Price]:
+    rows = await repo.active_rows(session, model_id, plan_tier, on)
+    # rows are ordered by effective_from ascending, so the latest window overwrites earlier ones
+    return {row.unit: row for row in rows}
+
+
 async def active_prices(
     session: AsyncSession, model_id: str, on: date, plan_tier: str
 ) -> dict[PriceUnit, Decimal]:
-    rows = await repo.active_rows(session, model_id, plan_tier, on)
-    # rows are ordered by effective_from ascending, so the latest window overwrites earlier ones
-    return {row.unit: row.inr_per_unit for row in rows}
+    rows = await active_price_rows(session, model_id, on, plan_tier)
+    return {unit: row.inr_per_unit for unit, row in rows.items()}
 
 
 def _classify(exc: IntegrityError) -> Exception:

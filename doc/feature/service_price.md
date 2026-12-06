@@ -16,7 +16,7 @@ Admin price management behind [admin API](/doc/feature/api_routes_admin.md). Sto
 ## Behaviour
 
 - `create_price` raises `PriceKeyTaken` on a duplicate key. `update_price` raises `InvalidPriceWindow` for an inverted window and `PriceNotFound` for an unknown id.
-- `active_prices(...)` returns the latest window per key, ordered by `effective_from` ascending, so later rows overwrite earlier ones.
+- `active_price_rows(...)` returns the winning `Price` row per unit (so a ledger can pin ids); `active_prices(...)` is built on it and returns the latest window per key, ordered by `effective_from` ascending, so later rows overwrite earlier ones.
 - Used by [model_catalog](/doc/feature/service_model_catalog.md) to join prices onto model options.
 
 Rows are the [Price model](/doc/feature/models_price.md).

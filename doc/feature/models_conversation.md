@@ -1,64 +1,36 @@
 ---
 type: Data Model
-title: Conversation, AgentRun and Message models
-description: Table definitions for conversations, the agent runs inside them (with optional parent runs), and the messages they contain.
+title: Conversation, turn (AgentRun) and Message models
+description: Table definitions for voice conversations, their per-turn records with measured latency, and stored final messages.
 resource: src/vap/models/conversation.py
-tags: [models, conversation, agent-run, message, tokens]
+tags: [models, conversation, turn, message, latency]
 status: stable
 ---
 
-> **Note:** These tables exist in the schema, but no routes or services use them yet.
+> **Note:** Tables and repositories exist; the voice runtime that writes them ships in later plan 2 tasks.
 
 # Conversation, AgentRun and Message models
 
-## Purpose
-
-Chat history and run accounting. A conversation has messages, and agent runs record each agent's execution inside it.
-
 ## Conversation (table `conversation`)
 
-| Field | Type | Constraint |
-|---|---|---|
-| `user_id` | UUID | FK `user.id`, indexed |
-| `entry_agent_id` | UUID | FK `agent.id`; the agent that starts the conversation |
-| `channel` | `Channel` | `voice` or `text` |
-| `title` | str or None | optional |
-| `ended_at` | tz-aware datetime or None | optional |
+`user_id` (FK, indexed), `app_id` (FK `app`, indexed), `entry_agent_id` (the orchestrator), `active_agent_id` (changes on handoff), `caller_ref` (user id now, phone number later), `channel` (`voice`), `title`, `ended_at`, `ended_reason`, `duration_ms`, `handoff_count` (default 0).
 
-## AgentRun (table `agent_run`)
+## AgentRun (table `agent_run`) is the turn
 
-| Field | Type | Default / constraint |
-|---|---|---|
-| `conversation_id` | UUID | FK `conversation.id`, indexed, `ON DELETE CASCADE` |
-| `agent_id` | UUID | FK `agent.id` |
-| `parent_run_id` | UUID or None | self-FK to `agent_run.id`; set for delegated runs |
-| `depth` | int | `0` |
-| `status` | `RunStatus` | `running` |
-| `langfuse_trace_id` | str or None | external trace reference |
-| `input_tokens`, `output_tokens` | int | `0` |
-| `latency_ms` | int | `0` |
-| `error` | str or None | optional |
+`id` is the turn id. `conversation_id` (cascade), `agent_id`, `index` (unique per conversation), `kind` (`greeting` or `caller`), `interrupted`, `status`, `langfuse_trace_id`, `input_tokens`, `output_tokens`, `latency_ms`, `error`. Measured stages in ms, all nullable: `eos_ms`, `stt_ms`, `llm_ttft_ms`, `tts_ttfb_ms`, `gap_ms`, and `greet_ms` (greeting turn only: session start to first greeting audio byte).
 
 ## Message (table `message`)
 
-| Field | Type | Default / constraint |
-|---|---|---|
-| `conversation_id` | UUID | FK `conversation.id`, indexed, `ON DELETE CASCADE` |
-| `run_id` | UUID or None | FK `agent_run.id` |
-| `role` | `MessageRole` | `user`, `assistant`, `tool`, `system` |
-| `content` | str | required |
-| `tool_calls` | JSON dict or None | optional |
-| `audio_ref` | str or None | optional reference to audio |
+`conversation_id` (cascade), `run_id` (the turn), `agent_id`, `role` (`user` or `assistant`), `content`, `interrupted`, `language`, `tool_calls` (JSON), and `input_tokens`, `output_tokens`, `reasoning_tokens` (nullable). Only final text is stored. There is no audio column: caller audio is never persisted.
 
 ## Gotchas
 
-- Deleting a conversation cascades to its runs and messages. Deleting an `agent_run` does not cascade to its messages (the `message.run_id` FK has no `ondelete`).
-- `depth` and `parent_run_id` describe delegation nesting. Nothing here enforces the agent's `max_delegation_depth`.
-- Token counts and latency default to `0`; they are not computed in this file.
+- Removed: `agent_run.parent_run_id`, `agent_run.depth`, `message.audio_ref`.
+- Deleting a conversation cascades to runs and messages, but `handoff_event`, `usage_event` and `tool_call` reference `agent_run` without cascade.
 
 ## Related
 
+- [Ledger models](/doc/feature/models_ledger.md)
+- [Conversation repository](/doc/feature/repo_conversations.md)
 - [Agent models](/doc/feature/models_agent.md)
-- [Citation model](/doc/feature/models_citation.md)
 - [Base model and enums](/doc/feature/models_base_enums.md)
-- [User and auth models](/doc/feature/models_user_auth.md)

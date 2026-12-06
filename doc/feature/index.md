@@ -35,7 +35,8 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [models_price](/doc/feature/models_price.md) — INR price rows with date windows
 - [models_latency](/doc/feature/models_latency.md) — LatencySample
 - [models_connector](/doc/feature/models_connector.md) — Connector, Tool (unused)
-- [models_conversation](/doc/feature/models_conversation.md) — Conversation, AgentRun, Message (unused)
+- [models_conversation](/doc/feature/models_conversation.md) — Conversation, AgentRun (turn), Message
+- [models_ledger](/doc/feature/models_ledger.md) — HandoffEvent, UsageEvent, ToolCall
 - [models_citation](/doc/feature/models_citation.md) — Citation (unused)
 - [migrations_alembic](/doc/feature/migrations_alembic.md) — Alembic setup + revision chain
 - [seed_prices](/doc/feature/seed_prices.md) — default Sarvam price rows
@@ -59,6 +60,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [repo_templates](/doc/feature/repo_templates.md) — template queries
 - [repo_prices](/doc/feature/repo_prices.md) — price queries
 - [repo_latency](/doc/feature/repo_latency.md) — latency sample queries
+- [repo_conversations](/doc/feature/repo_conversations.md) — conversation, message and turn-bundle queries
 - [service_auth](/doc/feature/service_auth.md) — register/login/refresh/logout
 - [service_user](/doc/feature/service_user.md) — profile updates
 - [service_app](/doc/feature/service_app.md) — app CRUD
@@ -68,6 +70,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [service_prompt](/doc/feature/service_prompt.md) — prompt layers and tiktoken meter
 - [service_model_catalog](/doc/feature/service_model_catalog.md) — Sarvam model list, cache, price join
 - [service_latency](/doc/feature/service_latency.md) — percentiles and stats
+- [service_ledger](/doc/feature/service_ledger.md) — INR cost computation and usage ledger
 - [service_latency_probe](/doc/feature/service_latency_probe.md) — streamed TTFT probes
 - [api_deps](/doc/feature/api_deps.md) — session, settings, current user
 - [api_middleware](/doc/feature/api_middleware.md) — request id, logs, Langfuse span

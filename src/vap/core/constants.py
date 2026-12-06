@@ -11,3 +11,8 @@ PROBE_PROMPTS = (
     "working days. Can you check what is holding it up and tell me when I will get my money back?",
 )
 PROBE_TOTAL_TIMEOUT_S = 300
+
+STT_MODEL = "saaras:v4"
+# billing rows are keyed by product, not by API model id; ids not listed map to themselves
+PRICE_MODEL_ID: dict[str, str] = {"saaras:v4": "saaras"}
+VAD_MODEL_ID = "silero-vad"
