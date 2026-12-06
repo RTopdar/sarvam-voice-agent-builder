@@ -169,3 +169,21 @@ it("save bar is absent while pristine, appears after typing and discard restores
   expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
   expect(screen.getByLabelText(/^Name/)).toHaveValue("Billing");
 });
+
+it("after a successful save the save bar hides and discard keeps the saved values", async () => {
+  stubApi({ ...common, "GET /admin/agents/g1": () => json(agent), "PATCH /admin/agents/g1": () => json(agent) });
+  existing();
+  await userEvent.type(await screen.findByLabelText(/^Name/), "x");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull());
+  await userEvent.type(screen.getByLabelText(/^Name/), "y");
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.getByLabelText(/^Name/)).toHaveValue("Billingx");
+});
+
+it("Enter in a field saves", async () => {
+  const calls = stubApi({ ...common, "GET /admin/agents/g1": () => json(agent), "PATCH /admin/agents/g1": () => json(agent) });
+  existing();
+  await userEvent.type(await screen.findByLabelText(/^Name/), "x{Enter}");
+  await waitFor(() => expect(calls.some((c) => c.key === "PATCH /admin/agents/g1")).toBe(true));
+});

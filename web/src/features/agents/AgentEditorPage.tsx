@@ -53,6 +53,7 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
     resolver: zodResolver(agentSchema),
     defaultValues: agent ? toForm(agent) : emptyAgent,
   });
+  const [saved, setSaved] = useState<AgentForm>(agent ? toForm(agent) : emptyAgent);
   const [instructions, tone] = useWatch({ control, name: ["instructions", "tone"] });
 
   const onSubmit = async (values: AgentForm) => {
@@ -70,7 +71,11 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
       return setMessage(rest ? { severity: "error", text: rest } : null);
     }
     if (isNew) void navigate(`/apps/${appId}`);
-    else setMessage({ severity: "success", text: "Saved" });
+    else {
+      setSaved(values);
+      reset(values);
+      setMessage({ severity: "success", text: "Saved" });
+    }
   };
 
   const applyTemplate = (kind: TemplateKind, id: string, body: string) => {
@@ -122,8 +127,7 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
           </SectionCard>
         )}
         {/* A new agent has nothing to be dirty against, so its Save is always available. */}
-        <SaveBar dirty={isNew || formState.isDirty} saving={formState.isSubmitting} onSave={() => void handleSubmit(onSubmit)()}
-          onDiscard={() => reset(agent ? toForm(agent) : emptyAgent)} />
+        <SaveBar dirty={isNew || formState.isDirty} saving={formState.isSubmitting} onDiscard={() => reset(saved)} />
       </Stack>
       <TokenMeter appId={appId} instructions={instructions} tone={tone} />
       <ConfirmDialog

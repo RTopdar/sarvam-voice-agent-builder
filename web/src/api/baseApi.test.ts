@@ -137,3 +137,20 @@ it("skips the refresh when another tab rotated the token while waiting for the l
   expect(count("/auth/refresh")).toBe(0);
   expect(store.getState().auth.refreshToken).toBe("r9");
 });
+
+it("a hung refresh times out without logging out", async () => {
+  vi.useFakeTimers();
+  try {
+    const { store, ping } = setup((r) =>
+      r.url.endsWith("/auth/refresh")
+        ? new Promise<Response>((_, reject) => r.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
+        : json(401),
+    );
+    const pending = ping(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await pending).isError).toBe(true);
+    expect(store.getState().auth.accessToken).toBe("old");
+  } finally {
+    vi.useRealTimers();
+  }
+});

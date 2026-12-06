@@ -13,6 +13,7 @@ const rawBaseQuery = fetchBaseQuery({
 const AUTH_PATHS = ["/auth/login", "/auth/refresh", "/auth/logout"];
 const pathOf = (a: string | FetchArgs) => (typeof a === "string" ? a : a.url);
 
+const REFRESH_TIMEOUT_MS = 15_000; // a hung refresh must not hold the cross-tab lock forever
 type RefreshOutcome = "ok" | "dead" | "failed";
 // Shared in-flight refresh so parallel 401s refresh once.
 let refreshing: Promise<RefreshOutcome> | null = null;
@@ -50,7 +51,7 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
         const refreshToken = auth().refreshToken;
         if (!refreshToken) return "dead";
         const r = await rawBaseQuery(
-          { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken } },
+          { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken }, timeout: REFRESH_TIMEOUT_MS },
           api,
           extra,
         );

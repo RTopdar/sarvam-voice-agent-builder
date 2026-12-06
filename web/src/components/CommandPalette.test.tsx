@@ -62,3 +62,9 @@ it("shows an empty message and the create commands", async () => {
   await userEvent.keyboard("{Enter}");
   expect(router.state.location.pathname + router.state.location.search).toBe("/apps?new=1");
 });
+
+it("the dialog has an accessible name", async () => {
+  mount();
+  await userEvent.click(screen.getByRole("button", { name: "Search or jump to" }));
+  expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
+});

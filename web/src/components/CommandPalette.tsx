@@ -85,8 +85,8 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Dialog open={open} onClose={onClose} aria-label="Command palette"
-      slotProps={{ paper: { sx: { position: "fixed", top: "15vh", m: 0, width: 560, maxWidth: "calc(100vw - 32px)", borderRadius: "12px" } } }}>
+    <Dialog open={open} onClose={onClose}
+      slotProps={{ paper: { "aria-label": "Command palette", sx: { position: "fixed", top: "15vh", m: 0, width: 560, maxWidth: "calc(100vw - 32px)", borderRadius: "12px" } } }}>
       <PaletteBody onClose={onClose} />
     </Dialog>
   );

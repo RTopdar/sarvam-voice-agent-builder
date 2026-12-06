@@ -47,7 +47,7 @@ export default function PricesPage() {
         <TableContainer>
           <Table aria-label="Prices" stickyHeader>
             <TableHead>
-              <TableRow>{COLUMNS.map((c, i) => <TableCell key={i} scope="col" align={c === "Price" ? "right" : "left"}>{c}</TableCell>)}</TableRow>
+              <TableRow>{COLUMNS.map((c, i) => <TableCell key={i} scope="col" align={c === "Price" ? "right" : "left"}>{c || <Box component="span" sx={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Actions</Box>}</TableCell>)}</TableRow>
             </TableHead>
             <TableBody>
               {prices.isLoading && <TableSkeleton rows={5} columns={COLUMNS.length} />}
