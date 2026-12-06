@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # a pause over ~1 s on a phone line reads as a dropped call
     response_gap_budget_ms: int = Field(default=1000, gt=0)
 
+    max_tool_calls_per_turn: int = Field(default=5, gt=0)
+    max_tool_calls_per_conversation: int = Field(default=20, gt=0)
+    max_model_calls_per_turn: int = Field(default=4, gt=0)
+    max_handoffs_per_conversation: int = Field(default=6, gt=0)
+    tool_loop_repeat_limit: int = Field(default=2, gt=0)
+
     vad_threshold: float = Field(default=0.5, gt=0, lt=1)
     vad_preroll_ms: int = Field(default=400, ge=0)
     vad_hangover_ms: int = Field(default=700, gt=0)
