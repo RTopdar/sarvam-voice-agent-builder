@@ -15,6 +15,7 @@ class User(IdTimestamps, table=True):
     full_name: str | None = None
     is_active: bool = True
     is_superuser: bool = False
+    preferred_language: str | None = None
 
 
 class RefreshToken(SQLModel, table=True):

@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator  # noqa: E402
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
@@ -35,4 +36,17 @@ async def client() -> AsyncIterator[AsyncClient]:
     app.state.langfuse = None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
         yield c
+    await engine.dispose()
+
+
+@pytest.fixture
+async def session() -> AsyncIterator[AsyncSession]:
+    engine = make_engine(get_settings().database_url)
+    engine.sync_engine.pool = StaticPool(
+        creator=engine.sync_engine.pool._creator,  # noqa: SLF001
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+    async with make_session_factory(engine)() as db_session:
+        yield db_session
     await engine.dispose()

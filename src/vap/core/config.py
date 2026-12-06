@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     access_token_ttl_min: int = Field(default=15, gt=0)
     refresh_token_ttl_days: int = Field(default=7, gt=0)
 
+    sarvam_api_key: SecretStr | None = None
+    sarvam_plan_tier: Literal["pay_as_you_go", "pro", "growth", "business"] = "pay_as_you_go"
+
     langfuse_host: str = "http://localhost:3000"
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None

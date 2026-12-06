@@ -19,6 +19,7 @@ class UserCreate(StrictModel):
 class UserUpdate(StrictModel):
     full_name: Annotated[str, Field(min_length=1, max_length=200)] | None = None
     password: Password | None = None
+    preferred_language: str | None = None
 
     @model_validator(mode="after")
     def _not_empty(self) -> "UserUpdate":
@@ -35,6 +36,7 @@ class UserRead(StrictModel):
     full_name: str | None
     is_active: bool
     is_superuser: bool
+    preferred_language: str | None
     created_at: datetime
 
 
