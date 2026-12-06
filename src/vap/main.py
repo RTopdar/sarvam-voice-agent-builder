@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 import structlog
 from fastapi import FastAPI
 from sqlalchemy import text
@@ -13,6 +14,7 @@ from vap.core.config import Settings, get_settings
 from vap.core.logging import setup_logging
 from vap.core.tracing import init_tracing, shutdown_tracing
 from vap.db.engine import make_engine, make_session_factory
+from vap.services.model_catalog import ModelCatalog
 from vap.services.prompt_service import TokenizerUnavailable, warm_encoder
 
 log = structlog.get_logger()
@@ -31,6 +33,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
         app.state.langfuse = await init_tracing(settings)
+        http_client = httpx.AsyncClient(timeout=5)
+        app.state.model_catalog = ModelCatalog(http_client)
         try:
             # on timeout the worker thread may keep running in the background; acceptable
             await asyncio.wait_for(asyncio.to_thread(warm_encoder), TOKENIZER_WARM_TIMEOUT_S)
@@ -38,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("tokenizer.warm_failed", error=type(exc).__name__)
         log.info("app.started", env=settings.env)
         yield
+        await http_client.aclose()
         await shutdown_tracing(app.state.langfuse)
         await engine.dispose()
         log.info("app.stopped")

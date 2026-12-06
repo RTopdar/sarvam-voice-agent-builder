@@ -10,7 +10,7 @@ os.environ.update(
 from collections.abc import AsyncIterator  # noqa: E402
 
 import pytest  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
+from httpx import ASGITransport, AsyncClient, MockTransport, Response  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
@@ -22,6 +22,7 @@ from vap.core.security import hash_password  # noqa: E402
 from vap.db.engine import make_engine, make_session_factory  # noqa: E402
 from vap.main import create_app  # noqa: E402
 from vap.models.user import User  # noqa: E402
+from vap.services.model_catalog import ModelCatalog  # noqa: E402
 
 ADMIN_EMAIL = "admin@example.com"
 USER_EMAIL = "member@example.com"
@@ -49,6 +50,9 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
 @pytest.fixture
 async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncClient]:
     app = create_app(get_settings())
+    app.state.model_catalog = ModelCatalog(
+        AsyncClient(transport=MockTransport(lambda _r: Response(500)))
+    )
     app.state.settings = get_settings()
     app.state.session_factory = session_factory
     app.state.langfuse = None

@@ -1,0 +1,123 @@
+import asyncio
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+
+import httpx
+import structlog
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.core.config import Settings
+from vap.models.enums import PriceUnit
+from vap.schemas.models_catalog import ModelInfo, ModelOption
+from vap.services.price_service import active_prices
+
+log = structlog.get_logger()
+
+MODELS_URL = "https://api.sarvam.ai/v2/models"
+REASONING_WARNING = (
+    "Reasoning is on by default: reasoning tokens are billed as output and add thinking time."
+)
+
+
+class CatalogUnavailable(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class CatalogResult:
+    models: list[ModelInfo]
+    stale: bool
+
+
+def _parse(payload: object) -> list[ModelInfo]:
+    entries = payload["data"] if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("unexpected catalog shape")
+    models: list[ModelInfo] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("type") != "chat":
+            continue
+        if entry.get("supports_tools") is not True:
+            continue
+        try:
+            models.append(ModelInfo.model_validate(entry))
+        except ValidationError:
+            log.warning("model_catalog.entry_skipped", model_id=str(entry.get("id")))
+    return models
+
+
+class ModelCatalog:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        ttl_seconds: int = 300,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._client = client
+        self._ttl = ttl_seconds
+        self._clock = clock
+        self._lock = asyncio.Lock()
+        self._models: list[ModelInfo] | None = None
+        self._fetched_at = 0.0
+        self._generation = 0
+
+    def _fresh(self) -> bool:
+        return self._models is not None and self._clock() - self._fetched_at < self._ttl
+
+    async def get(self, refresh: bool = False) -> CatalogResult:
+        if not refresh and self._models is not None and self._fresh():
+            return CatalogResult(self._models, stale=False)
+        generation = self._generation
+        async with self._lock:
+            # another waiter already refreshed while we queued: reuse, don't stampede
+            if self._models is not None and self._generation != generation:
+                return CatalogResult(self._models, stale=False)
+            try:
+                models = await self._fetch()
+            except (httpx.HTTPError, ValueError) as exc:
+                log.warning("model_catalog.fetch_failed", error=type(exc).__name__)
+                if self._models is None:
+                    raise CatalogUnavailable from exc
+                return CatalogResult(self._models, stale=True)
+            self._models, self._fetched_at = models, self._clock()
+            self._generation += 1
+            return CatalogResult(models, stale=False)
+
+    async def _fetch(self) -> list[ModelInfo]:
+        response = await self._client.get(MODELS_URL)
+        response.raise_for_status()
+        return _parse(response.json())  # JSONDecodeError is a ValueError
+
+
+def _warnings(model: ModelInfo) -> list[str]:
+    warnings = []
+    if model.reasoning is not None and model.reasoning.default_on:
+        warnings.append(REASONING_WARNING)
+    if model.beta:
+        warnings.append("Beta model")
+    if model.access == "provisioned":
+        warnings.append("Provisioned throughput required")
+    return warnings
+
+
+async def list_options(
+    session: AsyncSession, catalog: ModelCatalog, settings: Settings, refresh: bool
+) -> list[ModelOption]:
+    result = await catalog.get(refresh)
+    today = date.today()
+    options = []
+    for model in result.models:
+        prices = await active_prices(session, model.id, today, settings.sarvam_plan_tier)
+        options.append(
+            ModelOption(
+                **model.model_dump(),
+                prices=prices,
+                price_known=PriceUnit.token_in in prices and PriceUnit.token_out in prices,
+                warnings=_warnings(model),
+                stale=result.stale,
+            )
+        )
+    return options

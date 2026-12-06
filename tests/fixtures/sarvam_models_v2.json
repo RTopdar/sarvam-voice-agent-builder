@@ -1,0 +1,7 @@
+{"object":"list","data":[
+{"id":"sarvam-105b-conversations","object":"model","owned_by":"sarvam","supports_tools":true,"context_length":32000,"type":"chat","display_name":"Sarvam 105B Conversations","beta":false,"access":"standard","reasoning":null,"default_parameters":{"temperature":0.5,"top_p":0.95,"max_tokens":2048}},
+{"id":"sarvam-105b","object":"model","owned_by":"sarvam","supports_tools":true,"context_length":128000,"type":"chat","display_name":"Sarvam 105B","beta":false,"access":"standard","reasoning":{"can_disable":true,"default_on":true,"efforts":["low","medium","high"],"default_effort":"low"},"default_parameters":{"temperature":0.5,"top_p":1,"max_tokens":4096}},
+{"id":"clef","object":"model","owned_by":"sarvam","supports_tools":false,"context_length":8000,"type":"decision","display_name":"Clef","beta":false,"access":"standard","reasoning":null,"default_parameters":{}},
+{"id":"deepseekv4-pro","object":"model","owned_by":"deepseek","supports_tools":true,"context_length":128000,"type":"chat","display_name":"DeepSeek V4 Pro","beta":true,"access":"provisioned","reasoning":null,"default_parameters":{"temperature":0.6}},
+{"id":"qwen38-27b","object":"model","owned_by":"qwen","supports_tools":true,"context_length":64000,"type":"chat","display_name":"Qwen3.8 27B","beta":false,"access":"standard","reasoning":{"can_disable":true,"default_on":true,"efforts":[]},"default_parameters":{}}
+]}
