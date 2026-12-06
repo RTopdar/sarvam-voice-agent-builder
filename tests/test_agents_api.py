@@ -194,7 +194,7 @@ async def test_non_admin_403_on_agents_routes(client: AsyncClient, user_headers:
         ("model_name", "other-model"),
         ("model_params", {"temperature": 0.2}),
         ("languages", ["hi-IN"]),
-        ("voice", {"model": "bulbul:v4-flash", "speaker": "other"}),
+        ("voice", {"model": "bulbul:v4-flash", "speaker": "other_en_voice"}),
     ],
 )
 async def test_version_bumps_for_each_versioned_field(
@@ -205,10 +205,10 @@ async def test_version_bumps_for_each_versioned_field(
     assert r.json()["version"] == 2
 
 
-async def test_patch_identical_nested_model_params_does_not_bump(
+async def test_patch_identical_model_params_does_not_bump(
     client: AsyncClient, admin_headers: dict, app_id: str
 ) -> None:
-    params = {"a": {"b": [1, 2], "c": {"d": 1}}}
+    params = {"temperature": 0.5, "max_tokens": 100}
     agent = (await _create(client, admin_headers, app_id, model_params=params)).json()
     r = await client.patch(f"{ADMIN}/agents/{agent['id']}", json={"model_params": params}, headers=admin_headers)
     assert r.json()["version"] == 1

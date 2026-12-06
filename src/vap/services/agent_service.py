@@ -11,6 +11,7 @@ from vap.repositories import agents as repo
 from vap.repositories import apps as app_repo
 from vap.repositories import templates as template_repo
 from vap.schemas.agent import AgentCreate, AgentUpdate
+from vap.services.model_catalog import CatalogUnavailable, ModelCatalog
 
 log = structlog.get_logger()
 
@@ -45,6 +46,28 @@ class InvalidOrchestratorTarget(Exception):
     pass
 
 
+class InvalidModelParams(Exception):
+    pass
+
+
+async def _check_reasoning_effort(catalog: ModelCatalog, model_name: str, effort: str | None) -> None:
+    if effort is None:
+        return
+    try:
+        models = (await catalog.get()).models
+    except CatalogUnavailable:
+        log.warning("agent.reasoning_check_skipped", model_name=model_name)
+        return
+    model = next((m for m in models if m.id == model_name), None)
+    if model is None:  # provisioned or unlisted models are allowed
+        return
+    if model.reasoning is None:
+        raise InvalidModelParams(f"Model {model_name} does not support reasoning_effort")
+    allowed = model.reasoning.efforts
+    if allowed and effort not in allowed:
+        raise InvalidModelParams(f"reasoning_effort must be one of: {', '.join(allowed)}")
+
+
 async def list_agents(session: AsyncSession, app_id: UUID, include_inactive: bool) -> list[Agent]:
     await _require_app(session, app_id)
     return await repo.list_agents(session, app_id, include_inactive)
@@ -57,7 +80,10 @@ async def get_agent(session: AsyncSession, agent_id: UUID) -> Agent:
     return agent
 
 
-async def create_agent(session: AsyncSession, app_id: UUID, data: AgentCreate) -> Agent:
+async def create_agent(
+    session: AsyncSession, app_id: UUID, data: AgentCreate, catalog: ModelCatalog
+) -> Agent:
+    await _check_reasoning_effort(catalog, data.model_name, data.model_params.reasoning_effort)
     app = await _require_app(session, app_id, lock=data.is_orchestrator)
     instructions_id = data.instructions_template_id
     instructions_body = await _template_body(session, instructions_id, TemplateKind.instructions)
@@ -66,7 +92,7 @@ async def create_agent(session: AsyncSession, app_id: UUID, data: AgentCreate) -
         raise OrchestratorConflict("App already has an orchestrator")
     if await repo.slug_exists(session, app_id, data.slug):
         raise AgentSlugTaken
-    fields = data.model_dump(exclude={"instructions_template_id", "tone_template_id"})
+    fields = data.model_dump(exclude={"instructions_template_id", "tone_template_id"}, exclude_none=True)
     copied = not fields["instructions"] and instructions_body is not None
     fields["instructions"] = fields["instructions"] or instructions_body or ""
     fields["tone"] = fields["tone"] or tone_body or ""
@@ -86,9 +112,16 @@ async def create_agent(session: AsyncSession, app_id: UUID, data: AgentCreate) -
     return agent
 
 
-async def update_agent(session: AsyncSession, agent_id: UUID, data: AgentUpdate) -> Agent:
+async def update_agent(
+    session: AsyncSession, agent_id: UUID, data: AgentUpdate, catalog: ModelCatalog
+) -> Agent:
     agent = await get_agent(session, agent_id)
-    changes = data.model_dump(exclude_unset=True)
+    changes = data.model_dump(exclude_unset=True, exclude_none=True)
+    if "model_params" in changes or "model_name" in changes:
+        params = changes.get("model_params", agent.model_params)
+        await _check_reasoning_effort(
+            catalog, changes.get("model_name", agent.model_name), params.get("reasoning_effort")
+        )
     if any(getattr(agent, f) != changes[f] for f in VERSIONED_FIELDS if f in changes):
         agent.version += 1
     for field, value in changes.items():

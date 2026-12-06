@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
 from vap.api.deps import SessionDep
 from vap.schemas.agent import AgentCreate, AgentRead, AgentUpdate, OrchestratorSwitch
@@ -18,6 +18,8 @@ _NOT_FOUND = {
 def _http_error(exc: Exception) -> HTTPException:  # noqa: PLR0911
     if type(exc) in _NOT_FOUND:
         return HTTPException(status.HTTP_404_NOT_FOUND, _NOT_FOUND[type(exc)])
+    if isinstance(exc, service.InvalidModelParams):
+        return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
     if isinstance(exc, service.TemplateKindMismatch):
         return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Template kind mismatch")
     if isinstance(exc, service.AgentSlugTaken):
@@ -37,6 +39,7 @@ _HANDLED = (
     service.AgentSlugTaken,
     service.OrchestratorConflict,
     service.InvalidOrchestratorTarget,
+    service.InvalidModelParams,
 )
 
 
@@ -50,9 +53,12 @@ async def list_agents(app_id: UUID, session: SessionDep, include_inactive: bool 
 
 
 @router.post("/apps/{app_id}/agents", response_model=AgentRead, status_code=status.HTTP_201_CREATED)
-async def create_agent(app_id: UUID, data: AgentCreate, session: SessionDep) -> AgentRead:
+async def create_agent(
+    app_id: UUID, data: AgentCreate, session: SessionDep, request: Request
+) -> AgentRead:
     try:
-        return AgentRead.model_validate(await service.create_agent(session, app_id, data))
+        catalog = request.app.state.model_catalog
+        return AgentRead.model_validate(await service.create_agent(session, app_id, data, catalog))
     except _HANDLED as exc:
         raise _http_error(exc) from exc
 
@@ -74,9 +80,12 @@ async def get_agent(agent_id: UUID, session: SessionDep) -> AgentRead:
 
 
 @router.patch("/agents/{agent_id}", response_model=AgentRead)
-async def update_agent(agent_id: UUID, data: AgentUpdate, session: SessionDep) -> AgentRead:
+async def update_agent(
+    agent_id: UUID, data: AgentUpdate, session: SessionDep, request: Request
+) -> AgentRead:
     try:
-        return AgentRead.model_validate(await service.update_agent(session, agent_id, data))
+        catalog = request.app.state.model_catalog
+        return AgentRead.model_validate(await service.update_agent(session, agent_id, data, catalog))
     except _HANDLED as exc:
         raise _http_error(exc) from exc
 
