@@ -14,3 +14,7 @@ status: stable
 - `LanguageSelect`: picker over the supported codes ([core_sarvam_langs](/doc/feature/core_sarvam_langs.md)).
 
 Backend: [api_routes_admin](/doc/feature/api_routes_admin.md).
+
+## UI (redesign)
+
+Apps list is a `DataTable` (name plus mono slug, tabular agent count, status chip) with skeleton rows and a first-use `EmptyState`; `?new=1` opens the create dialog. App detail shows an agents table (orchestrator first) above a Settings card.

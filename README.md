@@ -241,6 +241,10 @@ doc/feature/     OKF concept bundle describing each module
 scripts/         dev.sh, test.sh, smoke.py, check_line_cap.sh (see scripts/README.md)
 ```
 
+## UI
+
+The admin UI follows a calm, Notion/Linear-style design system ([`docs/design/ui-design-system.md`](docs/design/ui-design-system.md)): one teal accent, Inter, bordered surfaces, light and dark themes (system by default, toggle in the sidebar), a collapsible sidebar, tabular numbers, and a Ctrl/Cmd+K command palette to jump between pages, apps and agents. Status is always text plus a dot or icon, and the latency charts have a "Show as table" alternative.
+
 ## Testing
 
 Every check in one command:

@@ -78,6 +78,9 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 
 ### Web admin UI (`web/src/`)
 - [web_auth_store](/doc/feature/web_auth_store.md) — store, RTK base API, login, admin guard, layout and routes
+- [web_design_system](/doc/feature/web_design_system.md) — theme, CSS tokens, chart palette, shared components
+- [web_app_shell](/doc/feature/web_app_shell.md) — sidebar, top bar, theme toggle
+- [web_command_palette](/doc/feature/web_command_palette.md) — Ctrl/Cmd+K navigation and create commands
 - [web_apps](/doc/feature/web_apps.md) — apps list and detail
 - [web_agents](/doc/feature/web_agents.md) — agent editor and its sections
 - [web_models](/doc/feature/web_models.md) — model picker
