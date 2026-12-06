@@ -1,7 +1,8 @@
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
@@ -13,6 +14,7 @@ from pydantic import SecretStr
 
 from vap.core.config import Settings
 from vap.models.agent import Agent
+from vap.runtime.handoff import HANDOFF_OK
 from vap.runtime.tools import limit_middleware
 from vap.services.ledger_service import Units
 from vap.services.prompt_service import count_tokens
@@ -40,6 +42,8 @@ class LlmDone:
     total_ms: int
     estimated: bool
     empty_due_to_length: bool
+    handoff_refused: bool = False  # transfer_to ended the loop with a refusal; the runner decides what to say
+    refusal_reason: str = ""
 
 
 LlmEvent = ContentDelta | HandoffRequested | LlmDone
@@ -61,18 +65,33 @@ def partial_units(content_so_far: str, prompt_tokens_est: int) -> Units:
     return Units(input_tokens=prompt_tokens_est, output_tokens=count_tokens(content_so_far))
 
 
-def _transfer(message: AIMessageChunk | None) -> HandoffRequested | None:
+def _transfer(message: AIMessageChunk | None, failed: set[str]) -> tuple[str, HandoffRequested] | None:
+    """The message's transfer_to call, unless its tool result was an error (the loop went on, D-LLM-4)."""
     for call in message.tool_calls if message else []:
-        if call["name"] == "transfer_to":
-            a = call["args"]
-            return HandoffRequested(a["target"], a["issue_summary"], a["announcement"])
+        if call["name"] != "transfer_to" or call["id"] in failed:
+            continue
+        a = call["args"]
+        if a.get("target"):
+            summary, line = a.get("issue_summary", ""), a.get("announcement", "")
+            return call["id"] or "", HandoffRequested(a["target"], summary, line)
     return None
+
+
+def _text(content: str | list[str | dict[str, Any]]) -> str:
+    if isinstance(content, str):
+        return content
+    blocks = [{"type": "text", "text": b} if isinstance(b, str) else b for b in content]
+    return "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text")
 
 
 async def stream_llm_turn(
     graph: CompiledAgent, messages: list[BaseMessage], clock: Callable[[], float] = time.monotonic
 ) -> AsyncIterator[LlmEvent]:
-    """Stream one turn: content deltas only, a handoff ends the turn (D-LLM-3), LlmDone always last."""
+    """Stream one turn: content deltas only, a handoff ends the turn (D-LLM-3), LlmDone always last.
+
+    On cancel (barge-in) no LlmDone is produced: the caller records usage via `partial_units` from the
+    deltas it actually spoke.
+    """
     start = clock()
     ttft_ms: int | None = None
     spoken = ""
@@ -80,39 +99,59 @@ async def stream_llm_turn(
     in_tokens = out_tokens = 0
     got_usage = length_cut = False
     current: AIMessageChunk | None = None  # the model message being assembled, to read its tool calls
+    failed: set[str] = set()  # tool call ids whose result was an error
     handoff: HandoffRequested | None = None
+    refusal = ""
 
-    async for chunk, _meta in graph.astream({"messages": messages}, stream_mode="messages"):
-        if isinstance(chunk, ToolMessage):
-            if handoff := _transfer(current):
-                break
-            continue
-        if not isinstance(chunk, AIMessageChunk):
-            continue
-        if current is not None and chunk.id != current.id and (handoff := _transfer(current)):
-            break
-        current = chunk if current is None or chunk.id != current.id else current + chunk
-        reasoning_chars += len(str(chunk.additional_kwargs.get("reasoning_content") or ""))
-        length_cut = length_cut or chunk.response_metadata.get("finish_reason") == "length"
-        if chunk.usage_metadata:
-            got_usage = True
-            in_tokens += chunk.usage_metadata["input_tokens"]
-            out_tokens += chunk.usage_metadata["output_tokens"]
-        text = str(chunk.content or "")
-        if not spoken:
-            text = text.lstrip()
-        if text:
-            if ttft_ms is None:
-                ttft_ms = int((clock() - start) * MS)
-            spoken += text
-            yield ContentDelta(text)
-    handoff = handoff or _transfer(current)
+    async with aclosing(
+        cast(AsyncGenerator[Any, None], graph.astream({"messages": messages}, stream_mode="messages"))
+    ) as stream:
+        async for chunk, _meta in stream:
+            if isinstance(chunk, ToolMessage):
+                if chunk.name != "transfer_to":
+                    continue
+                if chunk.status == "error" or chunk.content != HANDOFF_OK:
+                    # a refused return_direct transfer ends the loop; its text is never agent speech
+                    failed.add(chunk.tool_call_id)
+                    refusal = str(chunk.content)
+                    continue
+                found = _transfer(current, failed)
+                if found and found[0] == chunk.tool_call_id:
+                    handoff = found[1]
+                    break
+                continue
+            if not isinstance(chunk, AIMessageChunk):
+                continue
+            if current is not None and chunk.id != current.id:
+                if found := _transfer(current, failed):
+                    handoff = found[1]
+                    break
+                current = None
+            current = chunk if current is None else current + chunk
+            reasoning_chars += len(str(chunk.additional_kwargs.get("reasoning_content") or ""))
+            length_cut = length_cut or chunk.response_metadata.get("finish_reason") == "length"
+            if chunk.usage_metadata:
+                got_usage = True
+                in_tokens += chunk.usage_metadata["input_tokens"]
+                out_tokens += chunk.usage_metadata["output_tokens"]
+            text = _text(chunk.content)
+            if not spoken:
+                text = text.lstrip()
+            if text:
+                if ttft_ms is None:
+                    ttft_ms = int((clock() - start) * MS)
+                spoken += text
+                yield ContentDelta(text)
+    if handoff is None and (found := _transfer(current, failed)):
+        handoff = found[1]
     if handoff:
         yield handoff
 
     estimated = not got_usage
     if not got_usage:
         out_tokens = count_tokens(spoken)
+    # approximation: tool-call argument tokens count as reasoning, and hidden reasoning that was not
+    # streamed (no reasoning_content) counts 0
     reasoning = max(out_tokens - count_tokens(spoken), 0) if reasoning_chars else 0
     estimated = estimated or reasoning > 0
     yield LlmDone(
@@ -121,4 +160,6 @@ async def stream_llm_turn(
         total_ms=int((clock() - start) * MS),
         estimated=estimated,
         empty_due_to_length=length_cut and not spoken,
+        handoff_refused=bool(refusal) and handoff is None,
+        refusal_reason=refusal,
     )

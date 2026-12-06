@@ -1,15 +1,17 @@
+import asyncio
+import time
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from pydantic import SecretStr
 from tests.fakes.chat import ScriptedChat, content, finish, reasoning, tool_calls, usage
 
-from vap.core.config import Settings
+from vap.core.config import get_settings
 from vap.models.agent import Agent
-from vap.runtime.handoff import make_transfer_tool
+from vap.runtime.handoff import HANDOFF_CAP_MESSAGE, make_transfer_tool
 from vap.runtime.llm_turn import (
     ContentDelta,
     HandoffRequested,
@@ -20,6 +22,7 @@ from vap.runtime.llm_turn import (
     partial_units,
     stream_llm_turn,
 )
+from vap.runtime.tools import ToolCtx
 from vap.services.prompt_service import count_tokens
 
 TRANSFER_ARGS = '{"target":"billing","issue_summary":"wrong invoice","announcement":"One moment."}'
@@ -33,9 +36,9 @@ async def _run(
     script: list[list[Any]], clock: Any = None, tools: list[Any] | None = None
 ) -> tuple[list[LlmEvent], ScriptedChat]:
     model = ScriptedChat(script=script)
-    graph = build_agent(model, tools or [], Settings())
-    args = (graph, [HumanMessage("hi")]) if clock is None else (graph, [HumanMessage("hi")], clock)
-    return [e async for e in stream_llm_turn(*args)], model
+    graph = build_agent(model, tools or [], get_settings())
+    stream = stream_llm_turn(graph, [HumanMessage("hi")], clock or time.monotonic)
+    return [e async for e in stream], model
 
 
 def _text(events: list[LlmEvent]) -> str:
@@ -120,3 +123,120 @@ def test_chat_model_kwargs_never_include_stream_options(params: dict[str, Any]) 
     model = make_chat_model(agent, SecretStr("k"))
     assert "stream_options" not in model.model_kwargs  # type: ignore[attr-defined]
     assert "stream_options" not in model._default_params  # type: ignore[attr-defined]
+
+
+async def test_off_enum_transfer_is_refused_not_a_handoff() -> None:
+    bad = TRANSFER_ARGS.replace("billing", "nonexistent")
+    script = [[tool_calls(("c1", "transfer_to", bad)), usage(5, 5)]]
+    events, _ = await _run(script, tools=[make_transfer_tool(["billing"])])
+    done = _done(events)
+    assert not any(isinstance(e, HandoffRequested) for e in events)
+    assert done.handoff_refused is True
+    assert "Input should be" in done.refusal_reason
+    assert "Input should be" not in _text(events)
+
+
+async def test_cap_refusal_is_flagged_and_not_spoken() -> None:
+    ctx = ToolCtx(uuid4(), uuid4(), uuid4(), None, 0, handoff_count=6, handoff_cap=6)  # type: ignore[arg-type]
+    tool = make_transfer_tool(["billing"], ctx)
+    events, _ = await _run([[tool_calls(("c1", "transfer_to", TRANSFER_ARGS)), usage(5, 5)]], tools=[tool])
+    done = _done(events)
+    assert done.handoff_refused is True
+    assert done.refusal_reason == HANDOFF_CAP_MESSAGE
+    assert HANDOFF_CAP_MESSAGE not in _text(events)
+    assert not any(isinstance(e, HandoffRequested) for e in events)
+
+
+async def test_successful_transfer_is_not_flagged_refused() -> None:
+    script = [[tool_calls(("c1", "transfer_to", TRANSFER_ARGS)), usage(5, 5)]]
+    events, _ = await _run(script, tools=[make_transfer_tool(["billing"])])
+    assert _done(events).handoff_refused is False
+
+
+async def test_tool_loop_sums_usage_and_keeps_text_order() -> None:
+    script = [
+        [content("Checking. "), tool_calls(("c1", "lookup", '{"order_id":"A1"}')), usage(10, 5)],
+        [content("It shipped."), usage(20, 7)],
+    ]
+    events, _ = await _run(script, tools=[_lookup()])
+    done = _done(events)
+    assert _text(events) == "Checking. It shipped."
+    assert (done.units.input_tokens, done.units.output_tokens) == (30, 12)
+
+
+async def test_estimated_true_when_usage_missing_but_model_reasoned() -> None:
+    done = _done((await _run([[reasoning("hmm"), content("Hi")]]))[0])
+    assert done.estimated is True
+
+
+async def test_list_content_blocks_join_text_only() -> None:
+    blocks = AIMessageChunk(
+        content=[{"type": "text", "text": "Hi "}, {"type": "tool_use", "id": "x", "name": "n"}, {"type": "text", "text": "you"}]
+    )
+    events, _ = await _run([[blocks, usage(1, 1)]])
+    assert _text(events) == "Hi you"
+
+
+async def test_transfer_with_missing_args_does_not_raise_or_handoff() -> None:
+    tool = StructuredTool.from_function(lambda: "x", name="transfer_to", description="d", return_direct=True)
+    events, _ = await _run([[tool_calls(("c1", "transfer_to", "{}")), usage(1, 1)]], tools=[tool])
+    assert not any(isinstance(e, HandoffRequested) for e in events)
+    assert isinstance(events[-1], LlmDone)
+
+
+class _Stream:
+    def __init__(self, items: list[Any], hang: bool = False) -> None:
+        self.items, self.hang, self.closed = items, hang, False
+
+    def __aiter__(self) -> "_Stream":
+        return self
+
+    async def __anext__(self) -> Any:
+        if self.items:
+            return self.items.pop(0)
+        if self.hang:
+            await asyncio.sleep(10)
+        raise StopAsyncIteration
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class _Graph:
+    def __init__(self, stream: _Stream) -> None:
+        self.stream = stream
+
+    def astream(self, *_: Any, **__: Any) -> _Stream:
+        return self.stream
+
+
+def _msg(text: str) -> tuple[AIMessageChunk, dict[str, Any]]:
+    return AIMessageChunk(content=text, id="m1"), {}
+
+
+async def test_handoff_break_closes_the_stream() -> None:
+    call = AIMessageChunk(
+        content="", id="m1",
+        tool_call_chunks=[{"id": "c1", "name": "transfer_to", "args": TRANSFER_ARGS, "index": 0, "type": "tool_call_chunk"}],
+    )  # fmt: skip
+    ok = ToolMessage("transferring", tool_call_id="c1", name="transfer_to")
+    stream = _Stream([(call, {}), (ok, {}), _msg("never")])
+    events = [e async for e in stream_llm_turn(_Graph(stream), [])]  # type: ignore[arg-type]
+    assert stream.closed
+    assert any(isinstance(e, HandoffRequested) for e in events)
+    assert "never" not in _text(events)
+
+
+async def test_cancel_mid_stream_closes_and_propagates() -> None:
+    stream = _Stream([_msg("Hi")], hang=True)
+
+    async def consume() -> None:
+        async for _ in stream_llm_turn(_Graph(stream), []):  # type: ignore[arg-type]
+            pass
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stream.closed

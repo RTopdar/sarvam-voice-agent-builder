@@ -19,6 +19,8 @@ status: stable
 - A `transfer_to` call is read from the assembled model message once its step ends (tool result or next message). The stream is then abandoned, so a mixed step never gets its second model call and the post-transfer reply is discarded (D-LLM-3).
 - `partial_units(content_so_far, prompt_tokens_est)` gives estimated units for a cancelled stream; cancel is a plain task cancel (D-LLM-7).
 
+A refused `transfer_to` (off-enum target, handoff cap or repeat) ends the loop with the refusal ToolMessage (D-LLM-4 correction). Its text is never yielded; `LlmDone.handoff_refused` and `refusal_reason` let the runner speak a canned line. On cancel no `LlmDone` is produced: the caller uses `partial_units` from the deltas it spoke. List-valued content joins only `text` blocks. The stream is wrapped in `aclosing`.
+
 Not handled here: the canned apology when `ModelCallLimitMiddleware` ends the run with no answer.
 
 Test double: `tests/fakes/chat.py` `ScriptedChat` plays scripted chunks per call and counts calls. Live check: `scripts/live/check_llm.py` (VAP_LIVE=1, 3 calls max).
