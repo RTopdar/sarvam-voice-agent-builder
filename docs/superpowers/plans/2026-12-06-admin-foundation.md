@@ -155,6 +155,22 @@
 - [ ] Run, expect FAIL → implement → `uv run pytest -v`, expect PASS; `uv run ruff check . && uv run pyright`.
 - [ ] Commit `feat: sarvam model catalog with prices`.
 
+### Task 8b: Sarvam-shaped agent config validation
+
+**Files:**
+- Create: `src/vap/schemas/sarvam_config.py`, `src/vap/core/sarvam_langs.py`, `tests/test_sarvam_config.py`
+- Modify: `src/vap/schemas/agent.py`, `src/vap/services/agent_service.py`, `tests/test_agents_api.py`
+
+**Interfaces:**
+- `ModelParams(StrictModel)`: optional `temperature` (0–2), `top_p` (0–1), `max_tokens` (1–131072), `reasoning_effort: str | None`; maps 1:1 to `ChatSarvam` keyword args (`temperature`, `top_p`, `max_tokens`, `reasoning_effort`); stored in `Agent.model_params` as `model_dump(exclude_none=True)`.
+- `VoiceConfig(StrictModel)`: `model: Literal["bulbul:v4-flash","bulbul:v3"]`, `speaker: str`, optional `pace` (0.5–2.0), `pitch` (−0.5–0.5, v4 only), `loudness` (0.1–2.5, v4 only); validator pairs model and speaker (v4 speaker matches `^[a-z]+_[a-z]{2,4}_[a-z]+$`, v3 speaker is a short lowercase name without underscores; mismatch → 422 with a message naming both); stored as `model_dump(exclude_none=True)` and passed to the TTS call later.
+- `SUPPORTED_LANGUAGE_CODES: frozenset[str]` in `core/sarvam_langs.py` (Sarvam BCP-47 codes: en-IN, hi-IN, bn-IN, ta-IN, te-IN, kn-IN, ml-IN, mr-IN, gu-IN, pa-IN, od-IN, as-IN); `AgentCreate/Update.languages` items must be in it.
+- `AgentCreate/Update` use `ModelParams`/`VoiceConfig`; the existing JSON columns are unchanged (no migration), and existing stored defaults must still validate.
+- Service rule: when `model_params.reasoning_effort` is set, load the catalog (`app.state.model_catalog`; if the catalog is unavailable skip the effort check and log a warning) and require the effort to be in that model's `reasoning.efforts`, and the model to have reasoning; otherwise 422. Unknown `model_name` is NOT rejected (the catalog may be down; a provisioned model may not appear).
+
+- [ ] Tests (RED first): `test_model_params_ranges_422`, `test_unknown_model_param_key_422`, `test_voice_v4_speaker_with_v3_model_422`, `test_voice_v3_short_name_ok`, `test_voice_pace_out_of_range_422`, `test_pitch_rejected_on_v3`, `test_unsupported_language_code_422`, `test_reasoning_effort_validated_against_catalog` (fake catalog), `test_reasoning_effort_skipped_when_catalog_down`, `test_defaults_validate_through_schema`, `test_agent_stored_model_params_excludes_none`.
+- [ ] `uv run ruff check . && uv run pyright && uv run pytest` green; commit `feat: sarvam-shaped model params and voice validation`.
+
 ### Task 9: Latency samples, probes, API
 
 **Files:**
