@@ -17,6 +17,8 @@ class Settings(BaseSettings):
 
     sarvam_api_key: SecretStr | None = None
     sarvam_plan_tier: Literal["pay_as_you_go", "pro", "growth", "business"] = "pay_as_you_go"
+    # a pause over ~1 s on a phone line reads as a dropped call
+    response_gap_budget_ms: int = Field(default=1000, gt=0)
 
     langfuse_host: str = "http://localhost:3000"
     langfuse_public_key: SecretStr | None = None

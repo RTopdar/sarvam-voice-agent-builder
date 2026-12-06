@@ -5,6 +5,7 @@ from vap.models.app import App
 from vap.models.citation import Citation
 from vap.models.connector import Connector, Tool
 from vap.models.conversation import AgentRun, Conversation, Message
+from vap.models.latency import LatencySample
 from vap.models.price import Price
 from vap.models.user import RefreshToken, User
 
@@ -16,6 +17,7 @@ __all__ = [
     "Citation",
     "Connector",
     "Conversation",
+    "LatencySample",
     "Message",
     "Price",
     "PromptTemplate",

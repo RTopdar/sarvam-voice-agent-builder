@@ -1,0 +1,260 @@
+import asyncio
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from pydantic import SecretStr, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.api.v1.admin_latency import get_probe_streamer
+from vap.core import constants
+from vap.core.config import get_settings
+from vap.models.base import utcnow
+from vap.models.enums import SampleSource, Stage
+from vap.models.latency import LatencySample
+from vap.schemas.latency import LatencySampleCreate
+from vap.services.latency_probe import measure_stream
+from vap.services.latency_service import latency_stats, percentile, record_sample
+
+URL = "/api/v1/admin/latency"
+
+
+@dataclass
+class Chunk:
+    content: str = ""
+    additional_kwargs: dict[str, Any] = field(default_factory=dict)
+    usage_metadata: dict[str, int] | None = None
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+async def _stream(clock: Clock, steps: list[tuple[float, Chunk]]) -> AsyncIterator[Chunk]:
+    for advance, chunk in steps:
+        clock.now += advance
+        yield chunk
+
+
+def sample(**kw: Any) -> LatencySampleCreate:
+    base: dict[str, Any] = {
+        "stage": Stage.llm,
+        "model_id": "m1",
+        "source": SampleSource.probe,
+        "total_ms": 100,
+        "ttft_ms": 50,
+    }
+    return LatencySampleCreate(**{**base, **kw})
+
+
+def test_percentile_basic_and_empty() -> None:
+    assert percentile([], 90) is None
+    assert percentile(list(range(1, 11)), 90) == 9
+    assert percentile([5, 1, 3], 50) == 3
+    assert percentile([7], 95) == 7
+
+
+async def test_measure_stream_separates_reasoning_and_content() -> None:
+    clock = Clock()
+    reasoning = {"reasoning_content": "hmm"}
+    steps = [
+        (0.1, Chunk(additional_kwargs=reasoning)),
+        (0.1, Chunk(additional_kwargs=reasoning)),
+        (0.3, Chunk("hi")),
+        (0.5, Chunk("!", usage_metadata={"output_tokens": 10})),
+    ]
+    result = await measure_stream(_stream(clock, steps), clock)
+    assert result.first_token_ms == 100
+    assert result.ttft_ms == 500
+    assert result.first_token_ms < result.ttft_ms
+    assert result.total_ms == 1000
+    assert result.output_tokens == 10
+    assert result.tokens_per_s == pytest.approx(10 / 0.9)
+
+
+async def test_measure_stream_no_reasoning_equal_first_and_ttft() -> None:
+    clock = Clock()
+    result = await measure_stream(_stream(clock, [(0.2, Chunk("a")), (0.2, Chunk("b"))]), clock)
+    assert result.first_token_ms == result.ttft_ms == 200
+    assert result.output_tokens is None
+    assert result.tokens_per_s is None
+
+
+async def test_measure_stream_no_content_gives_no_ttft() -> None:
+    clock = Clock()
+    result = await measure_stream(_stream(clock, [(0.2, Chunk(additional_kwargs={}))]), clock)
+    assert result.ttft_ms is None
+    assert result.first_token_ms is None
+
+
+async def test_p90_reported_and_over_budget_flag_only_for_e2e(session: AsyncSession) -> None:
+    for ms in [100] * 8 + [1500, 1600]:
+        await record_sample(session, sample(stage=Stage.e2e, total_ms=ms, source=SampleSource.live))
+        await record_sample(session, sample(stage=Stage.llm, total_ms=ms, source=SampleSource.live))
+    stats = {s.stage: s for s in await latency_stats(session, 1000, None, None, None, 7)}
+    assert stats[Stage.e2e].total_p90 == 1500
+    assert stats[Stage.e2e].over_budget is True
+    assert stats[Stage.llm].total_p90 == 1500
+    assert stats[Stage.llm].over_budget is False
+
+
+async def test_stats_group_by_model_and_source(session: AsyncSession) -> None:
+    await record_sample(session, sample(model_id="a"))
+    await record_sample(session, sample(model_id="b"))
+    await record_sample(session, sample(model_id="a", source=SampleSource.live))
+    stats = await latency_stats(session, 1000, None, None, None, 7)
+    assert {(s.model_id, s.source) for s in stats} == {
+        ("a", SampleSource.probe),
+        ("b", SampleSource.probe),
+        ("a", SampleSource.live),
+    }
+    assert [s.n for s in await latency_stats(session, 1000, SampleSource.live, None, None, 7)] == [1]
+
+
+async def test_stats_empty_window_returns_empty_list(
+    client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    r = await client.get(URL, headers=admin_headers)
+    assert (r.status_code, r.json()) == (200, [])
+
+
+def test_negative_ms_rejected() -> None:
+    with pytest.raises(ValidationError):
+        sample(total_ms=-1)
+
+
+async def test_failed_probe_recorded_with_error_and_excluded_from_percentiles(
+    session: AsyncSession,
+) -> None:
+    await record_sample(session, sample(total_ms=100, ttft_ms=40))
+    await record_sample(session, sample(total_ms=9000, ttft_ms=None, ok=False, error="ReadTimeout"))
+    (stats,) = await latency_stats(session, 1000, None, None, None, 7)
+    assert (stats.n, stats.ok_rate) == (2, 0.5)
+    assert (stats.total_p90, stats.ttft_p50) == (100, 40)
+
+
+def _set_key(client: AsyncClient, monkeypatch: pytest.MonkeyPatch, key: str | None) -> Any:
+    app = client._transport.app  # type: ignore[attr-defined]  # noqa: SLF001
+    settings = get_settings().model_copy(update={"sarvam_api_key": None if key is None else SecretStr(key)})
+    monkeypatch.setattr(app.state, "settings", settings)
+    return app
+
+
+async def test_probe_without_key_503(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_key(client, monkeypatch, None)  # a developer's .env may hold a real key
+    r = await client.post(f"{URL}/probe", json={"model_ids": ["m"]}, headers=admin_headers)
+    assert (r.status_code, r.json()) == (503, {"detail": "SARVAM_API_KEY not configured"})
+    assert await latency_stats(session, 1000, None, None, None, 7) == []
+
+
+async def test_probe_records_samples_with_fake_streamer(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _set_key(client, monkeypatch, "k-secret")
+    calls: list[tuple[str, str]] = []
+
+    def fake(model_id: str, prompt: str) -> AsyncIterator[Chunk]:
+        calls.append((model_id, prompt))
+
+        async def gen() -> AsyncIterator[Chunk]:
+            yield Chunk("hi", usage_metadata={"output_tokens": 3})
+
+        return gen()
+
+    app.dependency_overrides[get_probe_streamer] = lambda: fake
+    r = await client.post(
+        f"{URL}/probe", json={"model_ids": ["m1", "m1", "m2"], "runs": 2}, headers=admin_headers
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert [(s["model_id"], s["n"], s["ok_rate"]) for s in body] == [("m1", 6, 1.0), ("m2", 6, 1.0)]
+    assert len(calls) == 12
+    assert {p for _, p in calls} == set(constants.PROBE_PROMPTS)
+    assert "k-secret" not in r.text
+
+
+async def test_probe_timeout_recorded_as_failure(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _set_key(client, monkeypatch, "k-secret")
+    monkeypatch.setattr(constants, "PROBE_TIMEOUT_S", 0.01)
+
+    def slow(_model: str, _prompt: str) -> AsyncIterator[Chunk]:
+        async def gen() -> AsyncIterator[Chunk]:
+            await asyncio.sleep(5)
+            yield Chunk("x")
+
+        return gen()
+
+    app.dependency_overrides[get_probe_streamer] = lambda: slow
+    r = await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 1}, headers=admin_headers)
+    (stats,) = r.json()
+    assert (stats["n"], stats["ok_rate"], stats["total_p50"]) == (3, 0.0, None)
+    listed = await latency_probe_errors(client)
+    assert listed == {"TimeoutError"}
+
+
+async def latency_probe_errors(client: AsyncClient) -> set[str | None]:
+    app = client._transport.app  # type: ignore[attr-defined]  # noqa: SLF001
+    async with app.state.session_factory() as db:
+        from sqlmodel import select
+
+        rows = (await db.execute(select(LatencySample))).scalars().all()
+    return {r.error for r in rows}
+
+
+async def test_series_groups_by_day(
+    client: AsyncClient, admin_headers: dict[str, str], session: AsyncSession
+) -> None:
+    now = utcnow()
+    for days_ago, ttft in [(0, 100), (0, 200), (2, 300)]:
+        session.add(
+            LatencySample(
+                stage=Stage.llm,
+                model_id="m",
+                source=SampleSource.probe,
+                total_ms=500,
+                ttft_ms=ttft,
+                created_at=now - timedelta(days=days_ago),
+            )
+        )
+    await session.commit()
+    r = await client.get(f"{URL}/series?model_id=m", headers=admin_headers)
+    assert [(p["day"], p["ttft_p50"], p["ttft_p95"], p["n"]) for p in r.json()] == [
+        ((now - timedelta(days=2)).date().isoformat(), 300, 300, 1),
+        (now.date().isoformat(), 100, 200, 2),
+    ]
+
+
+@pytest.mark.parametrize("days", [0, 91])
+async def test_days_out_of_range_422(client: AsyncClient, admin_headers: dict[str, str], days: int) -> None:
+    assert (await client.get(f"{URL}?days={days}", headers=admin_headers)).status_code == 422
+    r = await client.get(f"{URL}/series?model_id=m&days={days}", headers=admin_headers)
+    assert r.status_code == 422
+
+
+async def test_probe_rejects_more_than_five_models_422(
+    client: AsyncClient, admin_headers: dict[str, str]
+) -> None:
+    body = {"model_ids": [f"m{i}" for i in range(6)]}
+    assert (await client.post(f"{URL}/probe", json=body, headers=admin_headers)).status_code == 422
+    r = await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 11}, headers=admin_headers)
+    assert r.status_code == 422
+
+
+async def test_latency_routes_admin_only(client: AsyncClient, user_headers: dict[str, str]) -> None:
+    for method, path in [("GET", ""), ("GET", "/series"), ("POST", "/probe")]:
+        assert (await client.request(method, URL + path)).status_code == 401
+        assert (await client.request(method, URL + path, headers=user_headers)).status_code == 403

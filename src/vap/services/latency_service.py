@@ -1,0 +1,90 @@
+import math
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import UTC
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.models.enums import SampleSource, Stage
+from vap.models.latency import LatencySample
+from vap.repositories import latency as repo
+from vap.schemas.latency import LatencyPoint, LatencySampleCreate, LatencyStats
+
+log = structlog.get_logger()
+
+
+
+def percentile[Number: (int, float)](values: Sequence[Number], q: float) -> Number | None:
+    """Nearest-rank percentile, q in (0, 100]."""
+    if not 0 < q <= 100:
+        raise ValueError("q must be in (0, 100]")
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[math.ceil(q / 100 * len(ordered)) - 1]
+
+
+async def record_sample(session: AsyncSession, sample: LatencySampleCreate) -> LatencySample:
+    row = LatencySample(**sample.model_dump())
+    session.add(row)
+    await session.commit()
+    log.info("latency.sample", model_id=row.model_id, stage=row.stage, ok=row.ok)
+    return row
+
+
+def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
+    first = rows[0]
+    good = [r for r in rows if r.ok]
+    ttft = [r.ttft_ms for r in good if r.ttft_ms is not None]
+    total = [r.total_ms for r in good]
+    speeds = [r.tokens_per_s for r in good if r.tokens_per_s is not None]
+    total_p90 = percentile(total, 90)
+    return LatencyStats(
+        model_id=first.model_id,
+        stage=first.stage,
+        source=first.source,
+        n=len(rows),
+        ok_rate=len(good) / len(rows),
+        ttft_p50=percentile(ttft, 50),
+        ttft_p90=percentile(ttft, 90),
+        ttft_p95=percentile(ttft, 95),
+        total_p50=percentile(total, 50),
+        total_p90=total_p90,
+        total_p95=percentile(total, 95),
+        tokens_per_s_p50=percentile(speeds, 50),
+        over_budget=first.stage == Stage.e2e and total_p90 is not None and total_p90 > budget_ms,
+    )
+
+
+async def latency_stats(
+    session: AsyncSession,
+    budget_ms: int,
+    source: SampleSource | None,
+    model_id: str | None,
+    stage: Stage | None,
+    days: int,
+) -> list[LatencyStats]:
+    rows = await repo.recent_samples(session, source, model_id, stage, days)
+    groups: dict[tuple[str, Stage, SampleSource], list[LatencySample]] = defaultdict(list)
+    for row in rows:
+        groups[(row.model_id, row.stage, row.source)].append(row)
+    return [_stats(group, budget_ms) for _, group in sorted(groups.items())]
+
+
+async def latency_series(session: AsyncSession, model_id: str, days: int) -> list[LatencyPoint]:
+    rows = await repo.recent_samples(session, None, model_id, None, days)
+    by_day: dict = defaultdict(list)
+    for row in rows:
+        if row.ok:
+            stamp = row.created_at
+            by_day[(stamp.astimezone(UTC) if stamp.tzinfo else stamp).date()].append(row)
+    return [
+        LatencyPoint(
+            day=day,
+            ttft_p50=percentile(ttft := [r.ttft_ms for r in group if r.ttft_ms is not None], 50),
+            ttft_p95=percentile(ttft, 95),
+            n=len(group),
+        )
+        for day, group in sorted(by_day.items())
+    ]

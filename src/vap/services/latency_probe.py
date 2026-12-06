@@ -1,0 +1,103 @@
+import asyncio
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+import structlog
+from langchain_sarvam import ChatSarvam
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.core import constants
+from vap.models.enums import SampleSource, Stage
+from vap.schemas.latency import LatencySampleCreate
+from vap.services.latency_service import record_sample
+
+log = structlog.get_logger()
+
+MS = 1000
+
+
+class ChunkLike(Protocol):
+    content: Any
+    additional_kwargs: dict[str, Any]
+
+
+ProbeStreamer = Callable[[str, str], AsyncIterator[ChunkLike]]
+
+
+@dataclass(frozen=True)
+class TimedResult:
+    first_token_ms: int | None
+    ttft_ms: int | None
+    total_ms: int
+    output_tokens: int | None
+    tokens_per_s: float | None
+
+
+async def measure_stream(
+    chunks: AsyncIterator[ChunkLike], clock: Callable[[], float] = time.monotonic
+) -> TimedResult:
+    start = clock()
+    first_token: float | None = None
+    first_content: float | None = None
+    last: ChunkLike | None = None
+    async for chunk in chunks:
+        last = chunk
+        has_content = bool(chunk.content)
+        if first_token is None and (has_content or chunk.additional_kwargs.get("reasoning_content")):
+            first_token = clock()
+        if first_content is None and has_content:
+            first_content = clock()
+    end = clock()
+    usage = getattr(last, "usage_metadata", None) or {}
+    tokens = usage.get("output_tokens")
+    first_token_ms = None if first_token is None else round((first_token - start) * MS)
+    total_ms = round((end - start) * MS)
+    speed = None
+    if tokens is not None and first_token_ms is not None and total_ms > first_token_ms:
+        speed = tokens / ((total_ms - first_token_ms) / MS)
+    return TimedResult(
+        first_token_ms=first_token_ms,
+        ttft_ms=None if first_content is None else round((first_content - start) * MS),
+        total_ms=total_ms,
+        output_tokens=tokens,
+        tokens_per_s=speed,
+    )
+
+
+def sarvam_streamer(api_key: SecretStr | None) -> ProbeStreamer:
+    def stream(model_id: str, prompt: str) -> AsyncIterator[ChunkLike]:
+        # by-name kwargs via dict: the stubs only know the field aliases
+        fields: dict[str, Any] = {
+            "model_name": model_id,
+            "streaming": True,
+            "max_tokens": constants.PROBE_MAX_TOKENS,
+            "sarvam_api_key": api_key,
+        }
+        llm = ChatSarvam(**fields)
+        return llm.astream(prompt)  # type: ignore[return-value]
+
+    return stream
+
+
+async def _one_call(streamer: ProbeStreamer, model_id: str, prompt: str) -> LatencySampleCreate:
+    base = {"stage": Stage.llm, "model_id": model_id, "source": SampleSource.probe}
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(constants.PROBE_TIMEOUT_S):
+            timed = await measure_stream(streamer(model_id, prompt))
+    except Exception as exc:  # noqa: BLE001 - any provider failure is a data point, not a crash
+        # class name only: the message may echo request data
+        elapsed = round((time.monotonic() - started) * MS)
+        return LatencySampleCreate(**base, total_ms=elapsed, ok=False, error=type(exc).__name__)
+    return LatencySampleCreate(**base, ok=True, **vars(timed))
+
+
+async def run_probe(session: AsyncSession, streamer: ProbeStreamer, model_ids: list[str], runs: int) -> None:
+    # sequential on purpose: concurrent calls would distort each other's timings
+    for model_id in model_ids:
+        for _ in range(runs):
+            for prompt in constants.PROBE_PROMPTS:
+                await record_sample(session, await _one_call(streamer, model_id, prompt))

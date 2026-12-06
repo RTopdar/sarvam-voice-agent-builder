@@ -42,3 +42,16 @@ class PriceUnit(StrEnum):
     token_out = "token_out"  # noqa: S105
     stt_second = "stt_second"
     tts_char = "tts_char"
+
+
+class Stage(StrEnum):
+    llm = "llm"
+    stt = "stt"
+    tts = "tts"
+    eos = "eos"  # end-of-speech detection delay
+    e2e = "e2e"  # response gap: caller stops speaking -> first audio byte
+
+
+class SampleSource(StrEnum):
+    probe = "probe"
+    live = "live"
