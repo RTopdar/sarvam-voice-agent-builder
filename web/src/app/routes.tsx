@@ -1,0 +1,28 @@
+import { Navigate, createBrowserRouter } from "react-router";
+import { LoginPage } from "../features/auth/LoginPage";
+import { RequireAdmin } from "../features/auth/RequireAdmin";
+import { Layout } from "./Layout";
+
+const page = (load: () => Promise<{ default: React.ComponentType }>) => async () => ({
+  Component: (await load()).default,
+});
+
+export const router = createBrowserRouter([
+  { path: "/login", element: <LoginPage /> },
+  {
+    element: <RequireAdmin />,
+    children: [
+      {
+        element: <Layout />,
+        children: [
+          { index: true, element: <Navigate to="/apps" replace /> },
+          { path: "apps", lazy: page(() => import("../features/apps/AppsPage")) },
+          { path: "templates", lazy: page(() => import("../features/templates/TemplatesPage")) },
+          { path: "prices", lazy: page(() => import("../features/prices/PricesPage")) },
+          { path: "latency", lazy: page(() => import("../features/latency/LatencyPage")) },
+          { path: "*", lazy: page(() => import("./NotFoundPage")) },
+        ],
+      },
+    ],
+  },
+]);
