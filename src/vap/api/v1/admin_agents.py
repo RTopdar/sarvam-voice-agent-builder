@@ -1,0 +1,86 @@
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, status
+
+from vap.api.deps import SessionDep
+from vap.schemas.agent import AgentCreate, AgentRead, AgentUpdate, OrchestratorSwitch
+from vap.services import agent_service as service
+
+router = APIRouter(tags=["admin-agents"])
+
+_NOT_FOUND = {
+    service.AgentNotFound: "Agent not found",
+    service.AppNotFound: "App not found",
+    service.TemplateNotFound: "Template not found",
+}
+
+
+def _http_error(exc: Exception) -> HTTPException:
+    if type(exc) in _NOT_FOUND:
+        return HTTPException(status.HTTP_404_NOT_FOUND, _NOT_FOUND[type(exc)])
+    if isinstance(exc, service.TemplateKindMismatch):
+        return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Template kind mismatch")
+    if isinstance(exc, service.AgentSlugTaken):
+        return HTTPException(status.HTTP_409_CONFLICT, "Agent slug already exists in this app")
+    if isinstance(exc, service.InvalidOrchestratorTarget):
+        return HTTPException(status.HTTP_409_CONFLICT, "Target must be an active agent of this app")
+    return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+
+
+_HANDLED = (
+    service.AgentNotFound,
+    service.AppNotFound,
+    service.TemplateNotFound,
+    service.TemplateKindMismatch,
+    service.AgentSlugTaken,
+    service.OrchestratorConflict,
+    service.InvalidOrchestratorTarget,
+)
+
+
+@router.get("/apps/{app_id}/agents", response_model=list[AgentRead])
+async def list_agents(app_id: UUID, session: SessionDep, include_inactive: bool = False) -> list[AgentRead]:
+    try:
+        return [AgentRead.model_validate(a) for a in await service.list_agents(session, app_id, include_inactive)]
+    except _HANDLED as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/apps/{app_id}/agents", response_model=AgentRead, status_code=status.HTTP_201_CREATED)
+async def create_agent(app_id: UUID, data: AgentCreate, session: SessionDep) -> AgentRead:
+    try:
+        return AgentRead.model_validate(await service.create_agent(session, app_id, data))
+    except _HANDLED as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/apps/{app_id}/orchestrator", response_model=AgentRead)
+async def switch_orchestrator(app_id: UUID, data: OrchestratorSwitch, session: SessionDep) -> AgentRead:
+    try:
+        return AgentRead.model_validate(await service.switch_orchestrator(session, app_id, data.agent_id))
+    except _HANDLED as exc:
+        raise _http_error(exc) from exc
+
+
+@router.get("/agents/{agent_id}", response_model=AgentRead)
+async def get_agent(agent_id: UUID, session: SessionDep) -> AgentRead:
+    try:
+        return AgentRead.model_validate(await service.get_agent(session, agent_id))
+    except _HANDLED as exc:
+        raise _http_error(exc) from exc
+
+
+@router.patch("/agents/{agent_id}", response_model=AgentRead)
+async def update_agent(agent_id: UUID, data: AgentUpdate, session: SessionDep) -> AgentRead:
+    try:
+        return AgentRead.model_validate(await service.update_agent(session, agent_id, data))
+    except _HANDLED as exc:
+        raise _http_error(exc) from exc
+
+
+@router.delete("/agents/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def deactivate_agent(agent_id: UUID, session: SessionDep) -> None:
+    try:
+        await service.deactivate_agent(session, agent_id)
+    except _HANDLED as exc:
+        raise _http_error(exc) from exc
