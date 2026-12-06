@@ -41,7 +41,8 @@ _HANDLED = (
 @router.get("/apps/{app_id}/agents", response_model=list[AgentRead])
 async def list_agents(app_id: UUID, session: SessionDep, include_inactive: bool = False) -> list[AgentRead]:
     try:
-        return [AgentRead.model_validate(a) for a in await service.list_agents(session, app_id, include_inactive)]
+        agents = await service.list_agents(session, app_id, include_inactive)
+        return [AgentRead.model_validate(a) for a in agents]
     except _HANDLED as exc:
         raise _http_error(exc) from exc
 
