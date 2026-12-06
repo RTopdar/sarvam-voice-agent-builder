@@ -1,44 +1,43 @@
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, Column, UniqueConstraint
+from sqlalchemy import Column, UniqueConstraint
 from sqlalchemy.types import JSON
 from sqlmodel import Field, SQLModel
 
+from vap.core.constants import DEFAULT_MODEL
 from vap.models.base import IdTimestamps
-from vap.models.enums import CitationMode, LinkType
+from vap.models.enums import TemplateKind
+
+
+class PromptTemplate(IdTimestamps, table=True):
+    __tablename__ = "prompt_template"  # type: ignore
+
+    name: str = Field(unique=True)
+    kind: TemplateKind
+    body: str
+    description: str = ""
 
 
 class Agent(IdTimestamps, table=True):
     __tablename__ = "agent"  # type: ignore
-    __table_args__ = (UniqueConstraint("owner_id", "slug"),)
+    __table_args__ = (UniqueConstraint("app_id", "slug"),)
 
-    owner_id: UUID = Field(foreign_key="user.id", index=True)
+    app_id: UUID = Field(foreign_key="app.id", index=True)
     name: str
     slug: str
     description: str
-    system_prompt: str
-    model_provider: str
-    model_name: str
-    model_params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
-    citation_mode: CitationMode = CitationMode.required
-    max_delegation_depth: int = 3
-    voice_config: dict | None = Field(default=None, sa_column=Column(JSON))
-    is_active: bool = True
-    version: int = 1
-
-
-class AgentLink(IdTimestamps, table=True):
-    __tablename__ = "agent_link"  # type: ignore
-    __table_args__ = (
-        UniqueConstraint("source_agent_id", "target_agent_id"),
-        CheckConstraint("source_agent_id <> target_agent_id"),
+    instructions: str
+    tone: str = ""
+    languages: list[str] = Field(default_factory=lambda: ["en-IN"], sa_column=Column(JSON, nullable=False))
+    voice: dict = Field(
+        default_factory=lambda: {"model": "bulbul:v4-flash", "speaker": "simran_en_customer"},
+        sa_column=Column(JSON, nullable=False),
     )
-
-    source_agent_id: UUID = Field(foreign_key="agent.id", index=True)
-    target_agent_id: UUID = Field(foreign_key="agent.id", index=True)
-    link_type: LinkType = LinkType.delegate
-    tool_name_override: str | None = None
-    instructions: str | None = None
+    model_name: str = DEFAULT_MODEL
+    model_params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    is_orchestrator: bool = False
+    source_template_id: UUID | None = Field(default=None, foreign_key="prompt_template.id")
+    version: int = 1
     is_active: bool = True
 
 

@@ -1,11 +1,6 @@
 from enum import StrEnum
 
 
-class LinkType(StrEnum):
-    delegate = "delegate"
-    handoff = "handoff"
-
-
 class ConnectorType(StrEnum):
     http = "http"
     mcp = "mcp"
@@ -16,12 +11,6 @@ class ConnectorStatus(StrEnum):
     active = "active"
     error = "error"
     disabled = "disabled"
-
-
-class CitationMode(StrEnum):
-    required = "required"
-    optional = "optional"
-    off = "off"
 
 
 class MessageRole(StrEnum):
@@ -40,3 +29,16 @@ class RunStatus(StrEnum):
     running = "running"
     succeeded = "succeeded"
     failed = "failed"
+
+
+class TemplateKind(StrEnum):
+    instructions = "instructions"
+    tone = "tone"
+
+
+class PriceUnit(StrEnum):
+    token_in = "token_in"  # noqa: S105
+    token_cached = "token_cached"  # noqa: S105
+    token_out = "token_out"  # noqa: S105
+    stt_second = "stt_second"
+    tts_char = "tts_char"
