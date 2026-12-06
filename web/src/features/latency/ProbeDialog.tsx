@@ -45,7 +45,7 @@ export function ProbeDialog({ onClose }: { onClose: () => void }) {
           {probe.isLoading && (
             <div role="status">
               <LinearProgress />
-              <Typography variant="body2" sx={{ mt: 1 }}>Probing {selected.length} model(s), {runs} run(s) each. This can take several minutes and keeps running if you close this window.</Typography>
+              <Typography variant="body2" sx={{ mt: 1 }}>Probing {selected.length} model(s), {runs} run(s) each x 3 prompts per model. This can take several minutes and keeps running if you close this window.</Typography>
             </div>
           )}
           {probe.isError && <Alert severity="error">{errorMessage(probe.error, "Probe failed")}</Alert>}

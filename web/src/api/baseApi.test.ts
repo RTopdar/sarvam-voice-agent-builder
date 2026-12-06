@@ -111,3 +111,29 @@ it("network error during refresh keeps the session", async () => {
   expect(res.isError).toBe(true);
   expect(store.getState().auth.accessToken).toBe("old");
 });
+
+it("refresh runs inside the cross-tab lock", async () => {
+  const names: string[] = [];
+  vi.stubGlobal("navigator", { ...navigator, locks: { request: (n: string, fn: () => unknown) => (names.push(n), fn()) } });
+  const { ping } = setup((r) => {
+    if (r.url.endsWith("/auth/refresh")) return json(200, tokens);
+    return r.headers.get("Authorization") === "Bearer new" ? json(200, {}) : json(401);
+  });
+  expect((await ping(1)).isSuccess).toBe(true);
+  expect(names).toEqual(["vap-refresh"]);
+  expect(count("/auth/refresh")).toBe(1);
+});
+
+it("skips the refresh when another tab rotated the token while waiting for the lock", async () => {
+  const locks = {
+    request: (_n: string, fn: () => unknown) => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ accessToken: "tab2", refreshToken: "r9", user: null }));
+      return fn();
+    },
+  };
+  vi.stubGlobal("navigator", { ...navigator, locks });
+  const { store, ping } = setup((r) => (r.headers.get("Authorization") === "Bearer tab2" ? json(200, {}) : json(401)));
+  expect((await ping(1)).isSuccess).toBe(true);
+  expect(count("/auth/refresh")).toBe(0);
+  expect(store.getState().auth.refreshToken).toBe("r9");
+});

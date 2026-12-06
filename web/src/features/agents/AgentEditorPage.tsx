@@ -58,7 +58,9 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
       ? await create({ appId, body: toCreate(values, reasoning, bodyOf) })
       : await update({ id: agent.id, body: toUpdate(values, reasoning) });
     if (res.error) {
-      const rest = applyServerError(res.error, setError, (p) => AGENT_FIELD_PATHS.has(p), "slug");
+      // other 409s (e.g. a second orchestrator) are not about the slug field
+      const slugTaken = /slug/i.test(errorMessage(res.error, ""));
+      const rest = applyServerError(res.error, setError, (p) => AGENT_FIELD_PATHS.has(p), slugTaken ? "slug" : undefined);
       return setMessage(rest ? { severity: "error", text: rest } : null);
     }
     if (isNew) void navigate(`/apps/${appId}`);

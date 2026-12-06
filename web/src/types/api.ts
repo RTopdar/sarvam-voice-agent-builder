@@ -72,7 +72,7 @@ export interface AgentCreate {
   instructions_template_id?: string | null;
   tone_template_id?: string | null;
 }
-export type AgentUpdate = Partial<Omit<AgentCreate, "slug" | "instructions_template_id" | "tone_template_id">>;
+export type AgentUpdate = Partial<Omit<AgentCreate, "slug" | "is_orchestrator" | "instructions_template_id" | "tone_template_id">>;
 
 export interface Template {
   id: string;

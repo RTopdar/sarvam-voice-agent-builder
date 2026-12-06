@@ -43,6 +43,15 @@ it("server 409 on slug shows field error", async () => {
   expect(screen.getByLabelText(/^Slug/)).toBeInvalid();
 });
 
+it("server 409 not about the slug shows an alert, not a slug error", async () => {
+  stubApi({ ...common, "POST /admin/apps/a1/agents": () => json({ detail: "App already has an orchestrator" }, 409) });
+  newAgent();
+  await fill("X", "ok-slug");
+  await userEvent.click(screen.getByRole("button", { name: /save/i }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("App already has an orchestrator");
+  expect(screen.getByLabelText(/^Slug/)).toBeValid();
+});
+
 it("server 422 maps onto the field", async () => {
   stubApi({ ...common, "POST /admin/apps/a1/agents": () => json({ detail: [{ loc: ["body", "name"], msg: "name rejected by server", type: "x" }] }, 422) });
   newAgent();

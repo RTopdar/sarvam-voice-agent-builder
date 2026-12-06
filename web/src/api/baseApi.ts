@@ -17,6 +17,10 @@ type RefreshOutcome = "ok" | "dead" | "failed";
 // Shared in-flight refresh so parallel 401s refresh once.
 let refreshing: Promise<RefreshOutcome> | null = null;
 
+// Cross-tab mutex: two tabs rotating the same refresh token would trip the server's reuse detection.
+const withRefreshLock = <T>(fn: () => Promise<T>): Promise<T> =>
+  navigator.locks ? navigator.locks.request("vap-refresh", fn) : fn();
+
 export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
@@ -36,18 +40,26 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
 
   refreshing ??= (async (): Promise<RefreshOutcome> => {
     try {
-      const refreshToken = auth().refreshToken;
-      if (!refreshToken) return "dead";
-      const r = await rawBaseQuery(
-        { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken } },
-        api,
-        extra,
-      );
-      if (r.data) {
-        api.dispatch(tokensReceived(r.data as TokenPair));
-        return "ok";
-      }
-      return r.error?.status === 401 || r.error?.status === 403 ? "dead" : "failed";
+      return await withRefreshLock(async (): Promise<RefreshOutcome> => {
+        // Another tab may have rotated the token while we waited for the lock.
+        const stored = loadAuth();
+        if (stored.refreshToken && stored.refreshToken !== auth().refreshToken) {
+          api.dispatch(authReplaced(stored));
+          return "ok";
+        }
+        const refreshToken = auth().refreshToken;
+        if (!refreshToken) return "dead";
+        const r = await rawBaseQuery(
+          { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken } },
+          api,
+          extra,
+        );
+        if (r.data) {
+          api.dispatch(tokensReceived(r.data as TokenPair));
+          return "ok";
+        }
+        return r.error?.status === 401 || r.error?.status === 403 ? "dead" : "failed";
+      });
     } finally {
       queueMicrotask(() => (refreshing = null));
     }
