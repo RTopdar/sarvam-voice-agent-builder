@@ -38,7 +38,8 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [models_citation](/doc/feature/models_citation.md) — Citation (unused)
 - [migrations_alembic](/doc/feature/migrations_alembic.md) — Alembic setup + revision chain
 - [seed_prices](/doc/feature/seed_prices.md) — default Sarvam price rows
-- [cli_admin_commands](/doc/feature/cli_admin_commands.md) — create-admin, seed-prices
+- [seed_demo](/doc/feature/seed_demo.md) — once-only demo app, agents and templates
+- [cli_admin_commands](/doc/feature/cli_admin_commands.md) — create-admin, seed-prices, seed-demo
 
 ### Application
 - [prompts_platform](/doc/feature/prompts_platform.md) — code-owned platform prompt rules

@@ -50,8 +50,10 @@ class InvalidModelParams(Exception):
     pass
 
 
-async def _check_reasoning_effort(catalog: ModelCatalog, model_name: str, effort: str | None) -> None:
-    if effort is None:
+async def _check_reasoning_effort(
+    catalog: ModelCatalog | None, model_name: str, effort: str | None
+) -> None:
+    if effort is None or catalog is None:
         return
     try:
         models = (await catalog.get()).models
@@ -81,7 +83,7 @@ async def get_agent(session: AsyncSession, agent_id: UUID) -> Agent:
 
 
 async def create_agent(
-    session: AsyncSession, app_id: UUID, data: AgentCreate, catalog: ModelCatalog
+    session: AsyncSession, app_id: UUID, data: AgentCreate, catalog: ModelCatalog | None
 ) -> Agent:
     await _check_reasoning_effort(catalog, data.model_name, data.model_params.reasoning_effort)
     app = await _require_app(session, app_id, lock=data.is_orchestrator)

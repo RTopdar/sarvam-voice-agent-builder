@@ -68,6 +68,7 @@ echo
 [ -d .venv ] || uv sync
 uv run alembic upgrade head
 uv run python -m vap.cli seed-prices
+uv run python -m vap.cli seed-demo
 
 admin_email="${ADMIN_EMAIL:-admin@example.com}"
 admin_exists=$(ADMIN_CHECK_EMAIL="$admin_email" uv run python - <<'PY'

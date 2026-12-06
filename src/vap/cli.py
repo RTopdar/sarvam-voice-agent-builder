@@ -10,6 +10,7 @@ from vap.db.engine import make_engine, make_session_factory
 from vap.models.user import User
 from vap.repositories import users
 from vap.schemas.user import UserCreate
+from vap.seed.demo import seed_demo
 from vap.seed.prices import seed_prices
 
 log = structlog.get_logger()
@@ -58,6 +59,19 @@ async def _run_seed_prices() -> None:
         await engine.dispose()
 
 
+async def _seed_demo(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, int]:
+    async with session_factory() as session:
+        return await seed_demo(session)
+
+
+async def _run_seed_demo() -> None:
+    engine = make_engine(get_settings().database_url)
+    try:
+        await _seed_demo(make_session_factory(engine))
+    finally:
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="vap")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -68,9 +82,13 @@ def main(argv: list[str] | None = None) -> None:
         "--reset-password", action="store_true", help="also replace the password of an existing user"
     )
     commands.add_parser("seed-prices", help="insert the default price table rows (idempotent)")
+    commands.add_parser("seed-demo", help="create the demo app, agents and templates (idempotent)")
     args = parser.parse_args(argv)
     if args.command == "seed-prices":
         asyncio.run(_run_seed_prices())
+        return
+    if args.command == "seed-demo":
+        asyncio.run(_run_seed_demo())
         return
     asyncio.run(_run_create_admin(args.email, args.password, reset_password=args.reset_password))
 
