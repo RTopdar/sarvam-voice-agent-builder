@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # a pause over ~1 s on a phone line reads as a dropped call
     response_gap_budget_ms: int = Field(default=1000, gt=0)
 
+    vad_threshold: float = Field(default=0.5, gt=0, lt=1)
+    vad_preroll_ms: int = Field(default=400, ge=0)
+    vad_hangover_ms: int = Field(default=700, gt=0)
+    vad_min_speech_ms: int = Field(default=120, gt=0)
+
     langfuse_host: str = "http://localhost:3000"
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None
