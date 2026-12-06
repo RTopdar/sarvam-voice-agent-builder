@@ -1,37 +1,54 @@
 # Voice Agent Builder
 
-A voice agent builder for call centres: admins design multi-agent voice apps on Sarvam AI, and callers talk to them in Indian languages, including Hinglish and Tamil-English.
+A voice agent builder for Indian call centres and BPO teams, built on [Sarvam AI](https://www.sarvam.ai/). Admins design multi-agent voice apps: each app has one orchestrator agent that greets the caller, listens, and hands off to department agents such as billing or support, carrying the issue with it. Each agent runs a speech-to-text, LLM, text-to-speech (STT → LLM → TTS) pipeline with its own prompt, tone, language, voice and model. The backend is FastAPI with LangChain for agent execution and Postgres for state; the admin UI is React with MUI. Every model call is meant to be traced in Langfuse, and cost and latency are first-class: tokens, rupee cost and measured response gaps per stage, turn, agent and app. Target languages include Hinglish, Tamil-English and other Indian languages.
 
-This repo is a FastAPI backend and a React admin UI. Each app has one orchestrator agent that greets the caller and hands off to department agents, such as billing or support, with the issue carried over. The product priority is cost and latency visibility: tokens, rupee cost and measured response gaps per stage, turn, agent and app.
+> **Status: early.** The admin foundation is built: apps, agents, prompt templates, prices, the model catalog, a token meter and latency probes, with an admin UI. The conversation runtime, handoff, voice and cost dashboards are planned, not built. See [Status](#status).
 
-> **Status: early.** The admin backend and UI foundation work. The conversation runtime, voice, and cost dashboards are planned, not built. See [Status](#status).
+## Contents
+
+- [Status](#status)
+- [Design highlights](#design-highlights)
+- [Architecture](#architecture)
+- [Quickstart](#quickstart)
+- [Measured, not advertised](#measured-not-advertised)
+- [Configuration](#configuration)
+- [API overview](#api-overview)
+- [Project layout](#project-layout)
+- [Testing](#testing)
+- [Security notes](#security-notes)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Status
 
 | Area | Status | Notes |
 |---|---|---|
-| Auth (register, login, refresh, logout), users | Working | JWT access (15 min) and rotating refresh tokens (7 d) |
-| Admin apps, agents, prompt templates | Working | Plan 1, still in progress. Orchestrator rule, template copy, agent versioning |
-| Agent config validated against Sarvam parameters | Working | Plan 1, Task 8b |
-| Prompt composition and token meter | Working | tiktoken `o200k_base`, labelled as an estimate |
-| Rupee price table | Working | Seeded from the Sarvam pricing page, admin-editable, ex-GST |
-| Live Sarvam model catalog | Working | Fetched from Sarvam `/v2/models` with a TTL cache |
-| Measured latency probes | Working | Records p50, p90 and p95 per model and stage |
-| Admin web UI | Scaffold in progress | Login, apps, agent editor, templates, prices, latency pages |
-| Conversation runtime and agent handoff | Planned | Plan 2 |
+| Auth and users | Built | Register, login, refresh (rotating) and logout. Access token 15 min, refresh token 7 days |
+| Apps, agents, prompt templates | Built | CRUD behind admin auth. Agents belong to one app. One orchestrator per app. Templates are copied into agents, and agents are versioned on edit |
+| Agent config validated against Sarvam | Built | `model_params` (temperature, top_p, max_tokens, reasoning_effort) and voice (`bulbul:v4-flash` or `bulbul:v3`, speaker per model) are checked at the API |
+| Prompt composition and token meter | Built | Layers are counted with tiktoken `o200k_base`. Shown as an estimate, not a bill |
+| Rupee price table | Built | Seeded from the Sarvam pricing page (ex-GST), admin-editable, with dated price windows |
+| Live Sarvam model catalog | Built | Fetched from Sarvam `/v2/models` with a TTL cache. Chat models that support tools, joined with prices. Models without a price show "price unknown" |
+| Latency probes | Built | Streamed probes per model, with p50, p90 and p95 and a 1 s response-gap budget flag |
+| Admin web UI | Built | Login, apps and agent editor, model picker with prices and measured TTFT, templates, prices, latency dashboard |
+| Scripts | Built | `scripts/dev.sh`, `scripts/test.sh`, `scripts/smoke.py` |
+| Conversation runtime and agent handoff | Planned | Plan 2. Per-turn `create_agent`, hub-and-spoke handoff, usage ledger |
 | WebSocket voice, server-side VAD, live partial transcripts, barge-in | Planned | Plan 3 |
-| Telephony-grade STT evaluation (8 kHz, noise, code-mixed speech) | Planned | Plan 3 |
+| Telephony-grade STT evaluation (8 kHz, noise, code-mixed speech, digit accuracy) | Planned | Plan 3 |
 | Cost dashboards and cost estimator | Planned | Plan 4 |
 | Tools and connectors, telephony/IVR, citations, retention and deletion | Later | Not scheduled |
 
+Plan 1 (admin foundation) is built. Plans 2 to 4 are planned. Details are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+
 ## Design highlights
 
-- **Hub-and-spoke handoff.** The orchestrator transfers to a department agent through a platform tool. The incoming agent must open by confirming what it received: "As per the info I received… am I correct?" This rule is enforced by the platform and cannot be edited out by an admin.
-- **Measured latency, not advertised latency.** The headline metric is the response gap (caller stops speaking to first audio byte), reported as p90. The budget is 1 s, because a longer pause on a phone line reads as a dropped call.
-- **Reasoning is never spoken.** Reasoning text feeds neither TTS nor stored history. Reasoning tokens are still counted and billed at the output rate.
-- **Cost computed per stage.** Costs are rupee amounts computed from measured units and a pinned price row. Sarvam has no usage or pricing API, so the UI labels these figures as computed.
+- **Hub-and-spoke handoff (planned).** The orchestrator transfers to a department agent through a platform tool. The incoming agent opens by confirming what it received ("As per the info I received… am I correct?"). This is a platform rule that admins cannot edit out.
+- **Measured latency, not advertised latency.** The headline metric is the response gap: the time from the caller stopping speaking to the first audio byte. It is reported as p90 against a 1 s budget, because a longer pause on a phone line reads as a dropped call.
+- **Reasoning is never spoken (planned).** Reasoning text will feed neither TTS nor stored history. Reasoning tokens are still counted and billed at the output rate.
+- **Computed costs.** Sarvam has no usage or pricing API. Costs are rupee amounts computed from measured units and a pinned price row, and the UI labels them as computed.
 - **One deployment per client.** Admins see all apps and agents. End-user data is filtered by user.
-- **Digit safety for voice.** Planned: agents read back digit sequences such as account numbers and confirm them before acting.
+- **Digit safety for voice (planned).** Agents will read back digit sequences such as account numbers and confirm them before acting.
 
 ## Architecture
 
@@ -39,12 +56,13 @@ Solid lines are built. Dashed lines and grey nodes are planned.
 
 ```mermaid
 flowchart LR
-    Admin["Admin web UI<br/>React, MUI, RTK Query"]
-    Caller["End-user voice page<br/>(planned)"]:::planned
+    Admin["Admin web UI<br/>React, MUI, Redux Toolkit"]
+    Caller["End-user voice page"]:::planned
 
     subgraph Backend["FastAPI backend"]
         API["REST /api/v1<br/>auth, users, admin"]
         Services["Services<br/>prompt, prices, latency, model catalog"]
+        Probe["Latency probe<br/>streamed ChatSarvam"]
         WS["WebSocket voice endpoint"]:::planned
         VAD["Server-side VAD"]:::planned
         Runtime["Conversation runtime<br/>orchestrator, handoff"]:::planned
@@ -55,8 +73,8 @@ flowchart LR
 
     subgraph Sarvam["Sarvam AI"]
         Catalog["Model catalog<br/>/v2/models"]
+        Chat["Chat LLM<br/>sarvam-105b and others"]
         STT["Realtime STT<br/>saaras"]:::planned
-        LLM["Chat LLM<br/>via ChatSarvam"]:::planned
         TTS["TTS<br/>bulbul:v4-flash"]:::planned
     end
 
@@ -64,66 +82,98 @@ flowchart LR
     API --> Services --> PG
     API --> PG
     Services --> Catalog
-    API -.->|request traces| LF
+    Services --> Probe --> Chat
+    API -->|request traces| LF
 
     Caller -.->|mic audio frames| WS
     WS -.-> VAD -.->|speech only| STT
-    WS -.-> Runtime -.-> LLM
+    WS -.-> Runtime -.-> Chat
     Runtime -.-> TTS -.->|audio| WS
     Runtime -.->|turn traces| LF
 
     classDef planned fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#666
 ```
 
+Layering is `api → services → repositories → models`. The API never touches the database directly. The app is built by a `create_app()` factory.
+
 ## Quickstart
 
 ### Prerequisites
 
 - Python 3.12 or newer, with [uv](https://docs.astral.sh/uv/)
-- Node.js 22 or newer
-- Docker, for Postgres
-- A Sarvam API key, for the live model catalog and latency probes
-- Optional: a local Langfuse instance on `http://localhost:3000`. Leave the keys empty to disable tracing.
+- Node.js 22 or newer, with npm
+- Docker with the compose plugin, for Postgres
+- `curl` and `openssl` (optional; the dev script falls back to Python for the secret)
+- A Sarvam API key, only for the live model catalog and latency probes. The app starts without one
+- Optional: a local Langfuse instance on `http://localhost:3000`. With empty keys, tracing is disabled
 
-### Backend
+### One command
+
+```bash
+make dev                                  # same as: bash scripts/dev.sh
+```
+
+`scripts/dev.sh` does the following, in order:
+
+1. Creates `.env` from `.env.example` if it is missing, with a generated 64-character hex `JWT_SECRET`.
+2. Starts Postgres 17 with `docker compose` on `127.0.0.1:5436` and waits for it to be healthy.
+3. Installs Python dependencies if `.venv` is missing, then runs `alembic upgrade head`.
+4. Seeds the default rupee price table. This is safe to re-run.
+5. Creates the bootstrap admin (default `admin@example.com`). If it is new, the script prints a random password once. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to choose your own. An existing admin is left untouched.
+6. Installs web dependencies with `npm ci` if needed.
+7. Starts the API on `http://localhost:8000` and the admin UI on `http://localhost:5173`. Logs go to `.run/api.log` and `.run/web.log`.
+
+Ctrl-C stops both servers. Use `bash scripts/dev.sh --no-web` to start only Postgres and the API. Run `bash scripts/dev.sh --help` for the options.
+
+Open http://localhost:5173 and sign in with the admin account. API docs are at http://localhost:8000/docs.
+
+### Manual steps
+
+These are the same steps the script runs, if you prefer to run them yourself.
 
 ```bash
 uv sync
-docker compose up -d postgres            # Postgres 17 on 127.0.0.1:5436
-cp .env.example .env                     # then set JWT_SECRET (openssl rand -hex 32) and SARVAM_API_KEY
+docker compose up -d postgres             # Postgres 17 on 127.0.0.1:5436
+cp .env.example .env                      # then set JWT_SECRET (openssl rand -hex 32)
 uv run alembic upgrade head
-uv run python -m vap.cli seed-prices     # default rupee price table (safe to re-run)
+uv run python -m vap.cli seed-prices
 uv run python -m vap.cli create-admin --email you@example.com --password 'choose-a-strong-password'
 uv run uvicorn vap.main:create_app --factory --reload
-```
 
-The API runs on `http://127.0.0.1:8000`. Interactive docs are at `/docs`, and the health check is at `/health`.
+# second terminal
+cd web
+npm install
+npm run dev                               # http://localhost:5173, proxies /api to localhost:8000
+```
 
 `create-admin` accepts `--reset-password` to change the password of an existing user. Passing `--password` on the command line stores it in your shell history, so clear it afterwards.
 
-### Admin web UI
+## Measured, not advertised
 
-```bash
-cd web
-npm install
-npm run dev                              # http://localhost:5173, proxies /api to localhost:8000
-```
+The latency probe (`POST /api/v1/admin/latency/probe`) sends streamed requests to a chosen model, sequentially, one probe at a time per process. It records time to first token (TTFT), total time and whether the run produced content. Results are stored as samples and summarised as p50, p90 and p95. The dashboard flags a stage when its p90 is over `RESPONSE_GAP_BUDGET_MS` (default 1000 ms). The end-to-end response gap is the number the product is judged on, and it is still to be measured once voice exists.
 
-Sign in with the admin account you created. A helper script, `scripts/dev.sh`, that starts both servers is planned (Plan 1, Task 14). It does not exist yet.
+One real probe run has been recorded so far. It was a single small run on a development machine, 3 calls per model:
+
+| Model | Runs | Content returned | TTFT p50 | Total p50 |
+|---|---|---|---|---|
+| `sarvam-105b-conversations` | 3 | 3 of 3 | 344 ms | 743 ms |
+| `sarvam-105b` (reasoning model) | 3 | 1 of 3 | 550 ms | 554 ms |
+
+The two failed `sarvam-105b` calls returned no content within the probe's token cap, so its p50 rests on one sample. Tokens per second were not reported, because the usage fields that feed it did not arrive on the streamed responses in that run. These figures will change with load, network and time of day. Treat them as a starting point, not a benchmark.
 
 ## Configuration
 
-Settings are read from `.env` (copied from `.env.example`). Never commit `.env`.
+Settings are read from `.env`, which is copied from `.env.example`. Never commit `.env`.
 
 | Variable | Default in `.env.example` | Purpose |
 |---|---|---|
 | `ENV` | `dev` | `dev` or `prod`. Prod logs JSON; dev logs to the console |
 | `LOG_LEVEL` | `INFO` | structlog level |
 | `DATABASE_URL` | `postgresql+asyncpg://vap:vap@localhost:5436/vap` | Postgres connection (matches `docker-compose.yml`) |
-| `JWT_SECRET` | placeholder | Required. At least 32 characters. Replace it |
+| `JWT_SECRET` | placeholder | Required. At least 32 characters. Replace it with a random value |
 | `ACCESS_TOKEN_TTL_MIN` | `15` | Access token lifetime, minutes |
 | `REFRESH_TOKEN_TTL_DAYS` | `7` | Refresh token lifetime, days |
-| `SARVAM_API_KEY` | empty | Sarvam subscription key. Secret, never logged. Needed for latency probes (503 without it); the model list endpoint is public |
+| `SARVAM_API_KEY` | empty | Sarvam subscription key. Secret, never logged. Needed for latency probes (503 without it). The model list is public |
 | `SARVAM_PLAN_TIER` | `pay_as_you_go` | `pay_as_you_go`, `pro`, `growth` or `business`. Selects the price column |
 | `LANGFUSE_HOST` | `http://localhost:3000` | Local Langfuse URL |
 | `LANGFUSE_PUBLIC_KEY` | empty | Empty disables tracing |
@@ -136,7 +186,7 @@ Routes are under `/api/v1`, except `/health` at the root. Admin routes require a
 
 | Method | Path | Purpose | Access |
 |---|---|---|---|
-| POST | `/auth/register` | Create an account | Public |
+| POST | `/auth/register` | Create an account (non-admin) | Public |
 | POST | `/auth/login` | Issue access and refresh tokens | Public |
 | POST | `/auth/refresh` | Rotate the refresh token | Public |
 | POST | `/auth/logout` | Revoke the refresh token | Public |
@@ -153,7 +203,7 @@ Routes are under `/api/v1`, except `/health` at the root. Admin routes require a
 | GET, POST | `/admin/prices` | List or add price rows | Admin |
 | PATCH | `/admin/prices/{price_id}` | Edit a price row | Admin |
 | GET | `/admin/models` | Live Sarvam chat model catalog, joined with prices | Admin |
-| POST | `/admin/latency/probe` | Run a latency probe against a model | Admin |
+| POST | `/admin/latency/probe` | Run a latency probe against one or more models | Admin |
 | GET | `/admin/latency` | p50, p90 and p95 statistics | Admin |
 | GET | `/admin/latency/series` | Latency samples over time | Admin |
 | GET | `/health` | Liveness and database check | Public |
@@ -166,7 +216,7 @@ src/vap/
     v1/          routers: auth, users, admin_* (one module per resource)
   core/          settings, logging, security, tracing, Sarvam language table
   db/            async engine and session factory
-  models/        SQLModel tables (agent, app, conversation, price, latency, user, ...)
+  models/        SQLModel tables (user, app, agent, price, latency_sample, ...)
   schemas/       strict pydantic payloads (StrictModel base)
   repositories/  database access only
   services/      business rules: agents, apps, prompt, prices, latency, model catalog
@@ -175,42 +225,67 @@ src/vap/
   cli.py         create-admin, seed-prices
   main.py        create_app() factory
 migrations/      Alembic revisions
-tests/           pytest suite (SQLite for tests, Postgres for the app)
+tests/           pytest suite (in-memory SQLite)
 web/src/
   app/           router, store, theme, layout
-  features/      one folder per area: apps, agents, templates, prices, latency, models, prompt, auth
+  features/      one folder per area: apps, agents, auth, latency, models, prices, prompt, templates
   hooks/, lib/, types/, test/
 docs/superpowers/
   specs/         design spec
   plans/         implementation plans (plan 1 of 4)
-scripts/         check_line_cap.sh
+doc/feature/     OKF concept bundle describing each module
+scripts/         dev.sh, test.sh, smoke.py, check_line_cap.sh (see scripts/README.md)
 ```
 
 ## Testing
 
+Every check in one command:
+
 ```bash
-uv run ruff check . && uv run pyright && uv run pytest
-cd web && npm test -- --run              # vitest, single run
-cd web && npm run lint && npm run typecheck && npm run build
-bash scripts/check_line_cap.sh           # fails on any source file over 500 lines
+make test                                 # same as: bash scripts/test.sh
 ```
 
-The backend tests use an in-memory SQLite database. Postgres is only needed to run the app itself.
+`scripts/test.sh` runs ruff, pyright, pytest, the 500-line source cap, then the web lint, typecheck, vitest and build. It stops at the first failure.
+
+```bash
+bash scripts/test.sh --py                 # backend only (make test-py)
+bash scripts/test.sh --web                # frontend only (make test-web)
+```
+
+To smoke-test the admin flow against a running API (`make dev` in another terminal):
+
+```bash
+ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<printed by dev.sh>' uv run python scripts/smoke.py
+```
+
+`smoke.py` also reads `BASE_URL` (default `http://localhost:8000`). It creates a temporary app, agents and template, checks the orchestrator switch, prompt preview, model list and prices, and checks that a non-admin user gets 403 on admin routes. It then deactivates what it created. Set `SMOKE_LIVE_PROBE=1` to add a live latency probe, which needs `SARVAM_API_KEY` on the server. `make smoke` runs the same script.
+
+The web suite has 81 tests at the time of writing (vitest, all passing). The backend suite runs on in-memory SQLite, so Postgres is needed only to run the app itself.
+
+## Security notes
+
+- **Admin is a superuser.** `is_superuser` grants full access to every app, agent, price and latency record. Give it only to people who should have that.
+- **Open registration is on.** `POST /auth/register` creates non-admin users without review. Review or gate it before the service is exposed beyond your own machine.
+- **Set a real `JWT_SECRET`.** The app refuses secrets shorter than 32 characters, but the placeholder in `.env.example` must still be replaced. `scripts/dev.sh` generates one for you.
+- **Tokens live in browser localStorage.** This is a deliberate trade-off for an internal admin tool. It means any script running in the admin page could read them, so do not serve the UI on untrusted origins.
+- **No rate limiting yet.** Login and the probe endpoint can be hammered. Add limits before public exposure.
+- Secrets are not written to config JSON, logs or API responses. Probe errors are logged by exception class only.
 
 ## Roadmap
 
-1. **Admin foundation** (in progress). Apps, agents, templates, prices, model catalog, prompt token meter, latency probes, admin UI. Plan: [`docs/superpowers/plans/2026-12-06-admin-foundation.md`](docs/superpowers/plans/2026-12-06-admin-foundation.md)
-2. **Conversation runtime.** Per-turn agent execution with LangChain, handoff to department agents, usage ledger, text streaming, tool-call limits.
-3. **Voice.** WebSocket audio, server-side VAD, realtime STT with live partial transcripts, streamed TTS, barge-in, telephony-grade STT evaluation.
-4. **Dashboards and estimator.** Cost, token and latency views per conversation, agent, app and day. A cost estimator calibrated from real usage.
+1. **Admin foundation** (built). Apps, agents, templates, prices, model catalog, prompt token meter, latency probes and the admin UI. Plan: [`docs/superpowers/plans/2026-12-06-admin-foundation.md`](docs/superpowers/plans/2026-12-06-admin-foundation.md)
+2. **Conversation runtime** (planned). Per-turn agent execution with LangChain `create_agent`, hub-and-spoke handoff to department agents, usage ledger, text streaming, tool-call limits.
+3. **Voice** (planned). WebSocket audio, server-side VAD, realtime STT with live partial transcripts, streamed TTS, barge-in, and telephony-grade STT evaluation.
+4. **Dashboards and estimator** (planned). Cost, token and latency views per conversation, agent, app and day. A cost estimator calibrated from real usage.
 5. **Later.** Tools and connectors, telephony and IVR, citations, rate limits, retention and deletion.
 
 Design spec: [`docs/superpowers/specs/2026-12-06-voice-agent-builder-design.md`](docs/superpowers/specs/2026-12-06-voice-agent-builder-design.md)
 Architecture notes and open decisions: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
+Architecture bundle, one concept file per module: [`doc/feature/index.md`](doc/feature/index.md)
 
 ## Contributing
 
-Read [`AGENTS.md`](AGENTS.md) first. The main conventions:
+Read [`AGENTS.md`](AGENTS.md) first. It holds the project conventions. The main ones:
 
 - Async everywhere. No synchronous I/O in request paths.
 - Use `structlog.get_logger()`. No `print` and no bare `logging`. Never log secrets, tokens or raw audio.
@@ -218,6 +293,8 @@ Read [`AGENTS.md`](AGENTS.md) first. The main conventions:
 - Every API payload derives `StrictModel`. Layering is `api → services → repositories → models`.
 - Source files stay under 500 lines.
 - Type hints everywhere. Use `uv` for all dependency and run commands.
+
+Before you claim a change is done, run `uv run ruff check . && uv run pyright && uv run pytest` and the web checks in [Testing](#testing).
 
 ## License
 
