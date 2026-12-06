@@ -48,8 +48,10 @@ def main() -> int:
         r = client.get(f"{API}/users/me")
         report("users/me is_superuser", r.status_code == 200 and r.json().get("is_superuser") is True)
 
-        r = client.post(f"{API}/admin/templates", json={
-            "name": f"smoke-tpl-{suffix}", "kind": "instructions", "body": "Be concise and polite."})
+        r = client.post(
+            f"{API}/admin/templates",
+            json={"name": f"smoke-tpl-{suffix}", "kind": "instructions", "body": "Be concise and polite."},
+        )
         if step("create template", r, 201):
             created["template"] = r.json()["id"]
         r = client.post(f"{API}/admin/apps", json={"name": f"Smoke {suffix}", "slug": f"smoke-{suffix}"})
@@ -58,14 +60,30 @@ def main() -> int:
         app_id = created["app"] = r.json()["id"]
 
         voice = {"model": "bulbul:v4-flash", "speaker": "simran_en_customer"}
-        agent_body = {"languages": ["en-IN", "hi-IN"], "voice": voice,
-                      "model_params": {"temperature": 0.3, "max_tokens": 256}}
-        orch = client.post(f"{API}/admin/apps/{app_id}/agents", json={
-            **agent_body, "name": "Orchestrator", "slug": f"orch-{suffix}", "is_orchestrator": True,
-            "instructions": "Route the caller to the right department."})
-        dept = client.post(f"{API}/admin/apps/{app_id}/agents", json={
-            **agent_body, "name": "Billing", "slug": f"billing-{suffix}",
-            "instructions": "Answer billing questions."})
+        agent_body = {
+            "languages": ["en-IN", "hi-IN"],
+            "voice": voice,
+            "model_params": {"temperature": 0.3, "max_tokens": 256},
+        }
+        orch = client.post(
+            f"{API}/admin/apps/{app_id}/agents",
+            json={
+                **agent_body,
+                "name": "Orchestrator",
+                "slug": f"orch-{suffix}",
+                "is_orchestrator": True,
+                "instructions": "Route the caller to the right department.",
+            },
+        )
+        dept = client.post(
+            f"{API}/admin/apps/{app_id}/agents",
+            json={
+                **agent_body,
+                "name": "Billing",
+                "slug": f"billing-{suffix}",
+                "instructions": "Answer billing questions.",
+            },
+        )
         step("create orchestrator agent", orch, 201)
         step("create department agent", dept, 201)
         if orch.status_code != 201 or dept.status_code != 201:
@@ -76,8 +94,10 @@ def main() -> int:
         r = client.get(f"{API}/admin/apps/{app_id}")
         report("app ready", r.status_code == 200 and r.json().get("ready") is True)
 
-        r = client.post(f"{API}/admin/prompt-preview", json={
-            "app_id": app_id, "instructions": "आप एक सहायक हैं। विनम्रता से जवाब दें।", "tone": "दोस्ताना"})
+        r = client.post(
+            f"{API}/admin/prompt-preview",
+            json={"app_id": app_id, "instructions": "आप एक सहायक हैं। विनम्रता से जवाब दें।", "tone": "दोस्ताना"},
+        )
         body = r.json() if r.status_code == 200 else {}
         layers = body.get("layers", [])
         step("prompt preview", r, 200, f"layers={len(layers)} total_tokens={body.get('total_tokens')}")
@@ -96,8 +116,11 @@ def main() -> int:
         else:
             step("list models", r, 200, f"n={len(r.json()) if r.status_code == 200 else '?'}")
         r = client.get(f"{API}/admin/prices")
-        report("list prices", r.status_code == 200 and len(r.json()) > 0,
-               f"n={len(r.json()) if r.status_code == 200 else '?'} (run seed-prices if 0)")
+        report(
+            "list prices",
+            r.status_code == 200 and len(r.json()) > 0,
+            f"n={len(r.json()) if r.status_code == 200 else '?'} (run seed-prices if 0)",
+        )
 
         plain_email = f"smoke-user-{suffix}@example.com"
         plain_pw = secrets.token_urlsafe(16)
@@ -110,8 +133,11 @@ def main() -> int:
             step("non-admin gets 403 on admin route", r, 403)
 
         if os.environ.get("SMOKE_LIVE_PROBE") == "1":
-            r = client.post(f"{API}/admin/latency/probe", timeout=120,
-                            json={"model_ids": ["sarvam-105b-conversations"], "runs": 1})
+            r = client.post(
+                f"{API}/admin/latency/probe",
+                timeout=120,
+                json={"model_ids": ["sarvam-105b-conversations"], "runs": 1},
+            )
             tps = r.json()[0].get("tokens_per_s_p50") if r.status_code == 200 and r.json() else None
             report("live probe tokens_per_s_p50", tps is not None, f"HTTP {r.status_code} value={tps}")
         else:
