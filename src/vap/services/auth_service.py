@@ -1,0 +1,112 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
+import jwt
+import structlog
+from pydantic import ValidationError
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.core import security
+from vap.core.config import Settings
+from vap.models.base import new_id
+from vap.models.user import RefreshToken, User
+from vap.repositories import users as repo
+from vap.schemas.user import TokenPair, UserCreate
+
+log = structlog.get_logger()
+
+
+class AuthError(Exception):
+    """Bad credentials / token. Message is safe to return to the client."""
+
+
+class EmailTaken(Exception):
+    pass
+
+
+def _aware(dt: datetime) -> datetime:
+    # SQLite (tests) drops tzinfo; Postgres keeps it.
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+async def register(session: AsyncSession, data: UserCreate) -> User:
+    user = User(
+        email=data.email, hashed_password=security.hash_password(data.password), full_name=data.full_name
+    )
+    session.add(user)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise EmailTaken from exc
+    log.info("auth.registered", user_id=str(user.id))
+    return user
+
+
+async def _issue_pair(session: AsyncSession, settings: Settings, user_id: UUID) -> TokenPair:
+    refresh_id = new_id()
+    refresh, expires = security.encode_token(settings, user_id=user_id, jti=refresh_id, kind="refresh")
+    session.add(
+        RefreshToken(
+            id=refresh_id, user_id=user_id, token_hash=security.hash_token(refresh), expires_at=expires
+        )
+    )
+    await session.commit()
+    access, _ = security.encode_token(settings, user_id=user_id, jti=new_id(), kind="access")
+    return TokenPair(access_token=access, refresh_token=refresh)
+
+
+async def login(session: AsyncSession, settings: Settings, email: str, password: str) -> TokenPair:
+    user = await repo.get_by_email(session, email.strip().lower())
+    ok = security.verify_password(password, user.hashed_password if user else security.DUMMY_HASH)
+    if not (user and ok and user.is_active):
+        log.warning("auth.login_failed")
+        raise AuthError("Incorrect email or password")
+    log.info("auth.login_succeeded", user_id=str(user.id))
+    return await _issue_pair(session, settings, user.id)
+
+
+async def refresh(session: AsyncSession, settings: Settings, token: str) -> TokenPair:
+    try:
+        claims = security.decode_token(settings, token, "refresh")
+    except (jwt.PyJWTError, ValidationError) as exc:
+        raise AuthError("Invalid refresh token") from exc
+    row = await repo.get_refresh_token(session, claims.jti)
+    if row is None or row.token_hash != security.hash_token(token):
+        raise AuthError("Invalid refresh token")
+    if row.revoked_at is not None:
+        # A rotated token was replayed: assume theft, kill the whole family.
+        await _revoke_all(session, row.user_id)
+        log.warning("auth.refresh_reuse_detected", user_id=str(row.user_id))
+        raise AuthError("Invalid refresh token")
+    if _aware(row.expires_at) <= datetime.now(UTC):
+        raise AuthError("Invalid refresh token")
+    user = await repo.get_by_id(session, row.user_id)
+    if user is None or not user.is_active:
+        raise AuthError("Invalid refresh token")
+    row.revoked_at = datetime.now(UTC)
+    session.add(row)
+    return await _issue_pair(session, settings, user.id)  # commits the revoke too
+
+
+async def logout(session: AsyncSession, settings: Settings, token: str) -> None:
+    try:
+        claims = security.decode_token(settings, token, "refresh")
+    except (jwt.PyJWTError, ValidationError):
+        return  # logging out with a dead token is already logged out
+    row = await repo.get_refresh_token(session, claims.jti)
+    if row and row.revoked_at is None and row.token_hash == security.hash_token(token):
+        row.revoked_at = datetime.now(UTC)
+        session.add(row)
+        await session.commit()
+
+
+async def _revoke_all(session: AsyncSession, user_id: UUID) -> None:
+    await session.execute(
+        update(RefreshToken)  # type: ignore[arg-type]
+        .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))  # type: ignore[union-attr]
+        .values(revoked_at=datetime.now(UTC))
+    )
+    await session.commit()

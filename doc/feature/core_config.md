@@ -1,0 +1,38 @@
+---
+type: Module
+title: Core config (Settings)
+description: Typed, env-driven application settings (src/vap/core/config.py) loaded once via get_settings().
+resource: src/vap/core/config.py
+tags: [config, settings, env, pydantic]
+status: stable
+---
+
+# Core config (Settings)
+
+## Purpose
+Single source of runtime configuration. A pydantic-settings `Settings` class reads environment variables and a `.env` file in the current working directory.
+
+## Key behaviour / public API
+- `Settings(BaseSettings)` with `model_config` `env_file=".env"`, `extra="forbid"`, `frozen=True`.
+- Fields:
+  - `env`: `"dev"` | `"prod"` (default `dev`).
+  - `log_level`: `DEBUG|INFO|WARNING|ERROR` (default `INFO`).
+  - `database_url`: required, no default.
+  - `jwt_secret`: `SecretStr`, min length 32, required.
+  - `access_token_ttl_min` (default 15, must be > 0), `refresh_token_ttl_days` (default 7, must be > 0).
+  - `langfuse_host` (default `http://localhost:3000`), `langfuse_public_key` / `langfuse_secret_key` (`SecretStr | None`, default `None`).
+- Property `langfuse_enabled`: True only when both Langfuse keys are non-empty.
+- `get_settings()` is `@lru_cache`d, so every caller shares one instance.
+
+## Gotchas / decisions
+- Settings are cached: changing env vars after the first call has no effect in the same process. Tests rely on setting env vars before importing/calling this.
+- `extra="forbid"` makes unknown keys in the env file a validation error, so typos fail at startup.
+- Secrets are `SecretStr`, so they do not print in reprs; read them with `get_secret_value()`.
+- Empty Langfuse keys (`LANGFUSE_PUBLIC_KEY=`) count as disabled, not as set.
+
+## Related
+- [Logging](/doc/feature/core_logging.md)
+- [Security](/doc/feature/core_security.md)
+- [Tracing](/doc/feature/core_tracing.md)
+- [Docker and environment](/doc/feature/infra_docker_env.md)
+- [Architecture overview](/doc/feature/architecture_overview.md)

@@ -1,0 +1,46 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
+
+from vap.api.deps import SessionDep, SettingsDep
+from vap.schemas.user import RefreshRequest, TokenPair, UserCreate, UserRead
+from vap.services import auth_service
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _unauthorized(exc: auth_service.AuthError) -> HTTPException:
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc), {"WWW-Authenticate": "Bearer"})
+
+
+@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+async def register(data: UserCreate, session: SessionDep) -> UserRead:
+    try:
+        user = await auth_service.register(session, data)
+    except auth_service.EmailTaken as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered") from exc
+    return UserRead.model_validate(user)
+
+
+@router.post("/login", response_model=TokenPair)
+async def login(
+    form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep, settings: SettingsDep
+) -> TokenPair:
+    try:
+        return await auth_service.login(session, settings, form.username, form.password)
+    except auth_service.AuthError as exc:
+        raise _unauthorized(exc) from exc
+
+
+@router.post("/refresh", response_model=TokenPair)
+async def refresh(data: RefreshRequest, session: SessionDep, settings: SettingsDep) -> TokenPair:
+    try:
+        return await auth_service.refresh(session, settings, data.refresh_token)
+    except auth_service.AuthError as exc:
+        raise _unauthorized(exc) from exc
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(data: RefreshRequest, session: SessionDep, settings: SettingsDep) -> None:
+    await auth_service.logout(session, settings, data.refresh_token)

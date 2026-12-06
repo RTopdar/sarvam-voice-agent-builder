@@ -1,0 +1,45 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from sqlalchemy import text
+
+from vap.api.deps import SessionDep
+from vap.api.middleware import RequestContextMiddleware
+from vap.api.v1.router import api_router
+from vap.core.config import Settings, get_settings
+from vap.core.logging import setup_logging
+from vap.core.tracing import init_tracing, shutdown_tracing
+from vap.db.engine import make_engine, make_session_factory
+
+log = structlog.get_logger()
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    setup_logging(settings.log_level, json_logs=settings.env == "prod")
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = make_engine(settings.database_url)
+        app.state.settings = settings
+        app.state.engine = engine
+        app.state.session_factory = make_session_factory(engine)
+        app.state.langfuse = await init_tracing(settings)
+        log.info("app.started", env=settings.env)
+        yield
+        await shutdown_tracing(app.state.langfuse)
+        await engine.dispose()
+        log.info("app.stopped")
+
+    app = FastAPI(title="Voice Agent Platform", lifespan=lifespan)
+    app.add_middleware(RequestContextMiddleware)
+    app.include_router(api_router)
+
+    @app.get("/health", tags=["meta"])
+    async def health(session: SessionDep) -> dict[str, str]:
+        await session.execute(text("SELECT 1"))
+        return {"status": "ok", "tracing": "on" if app.state.langfuse else "off"}
+
+    return app
