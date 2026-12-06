@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # a pause over ~1 s on a phone line reads as a dropped call
     response_gap_budget_ms: int = Field(default=1000, gt=0)
 
+    voice_providers: Literal["sarvam", "stub"] = "sarvam"
+    tts_sample_rate: int = 24000  # D-TTS-1: linear16 at 24 kHz plays as-is in the browser
+    stt_stream_type: Literal["fast", "balanced"] = "fast"  # D-STT-6
+
     max_tool_calls_per_turn: int = Field(default=5, gt=0)
     max_tool_calls_per_conversation: int = Field(default=20, gt=0)
     max_model_calls_per_turn: int = Field(default=4, gt=0)
