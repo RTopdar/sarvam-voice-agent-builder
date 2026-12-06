@@ -9,3 +9,5 @@ web/node_modules/
 web/dist/
 *.tsbuildinfo
 .run/
+.claude/settings.json
+skills-lock.json
