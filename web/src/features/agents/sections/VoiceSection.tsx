@@ -33,14 +33,15 @@ function SpeakerField({ control }: { control: Control<AgentForm> }) {
   return (
     <Controller control={control} name="voice.speaker" render={({ field, fieldState }) => {
       const missing = field.value && !voices.isLoading && !voices.isError && !fits.some((v) => v.speaker === field.value);
-      const options = [...fits.map((v) => v.speaker), ...(field.value && missing ? [field.value] : [])];
+      const current = field.value && !fits.some((v) => v.speaker === field.value) ? [field.value] : [];
+      const options = [...fits.map((v) => v.speaker), ...current];
       return (
         <Stack spacing={1}>
           <Autocomplete options={options} value={field.value || null} loading={voices.isLoading} noOptionsText="No speakers to show"
             onChange={(_, v) => field.onChange(v ?? "")} getOptionLabel={label} blurOnSelect
             renderInput={(p) => <TextField {...p} label="Speaker" inputRef={field.ref} error={!!fieldState.error}
               helperText={fieldState.error?.message ?? help} />} />
-          {missing && <Chip color="warning" size="small" sx={{ alignSelf: "flex-start" }} label="This voice does not support the selected language" />}
+          {missing && <Chip color="warning" size="small" sx={{ alignSelf: "flex-start" }} label="This voice is not available for the selected model or language" />}
         </Stack>
       );
     }} />

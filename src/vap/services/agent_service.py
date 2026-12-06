@@ -4,6 +4,7 @@ import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap.core.sarvam_voices import is_known_speaker
 from vap.models.agent import Agent
 from vap.models.app import App
 from vap.models.enums import TemplateKind
@@ -11,6 +12,7 @@ from vap.repositories import agents as repo
 from vap.repositories import apps as app_repo
 from vap.repositories import templates as template_repo
 from vap.schemas.agent import AgentCreate, AgentUpdate
+from vap.schemas.sarvam_config import VoiceConfig
 from vap.services.model_catalog import CatalogUnavailable, ModelCatalog
 
 log = structlog.get_logger()
@@ -50,9 +52,7 @@ class InvalidModelParams(Exception):
     pass
 
 
-async def _check_reasoning_effort(
-    catalog: ModelCatalog | None, model_name: str, effort: str | None
-) -> None:
+async def _check_reasoning_effort(catalog: ModelCatalog | None, model_name: str, effort: str | None) -> None:
     if effort is None or catalog is None:
         return
     try:
@@ -68,6 +68,11 @@ async def _check_reasoning_effort(
     allowed = model.reasoning.efforts
     if allowed and effort not in allowed:
         raise InvalidModelParams(f"reasoning_effort must be one of: {', '.join(allowed)}")
+
+
+def _check_speaker(voice: VoiceConfig) -> None:
+    if not is_known_speaker(voice.model, voice.speaker):
+        raise InvalidModelParams(f"Speaker {voice.speaker} is not a known {voice.model} voice")
 
 
 async def list_agents(session: AsyncSession, app_id: UUID, include_inactive: bool) -> list[Agent]:
@@ -86,6 +91,7 @@ async def create_agent(
     session: AsyncSession, app_id: UUID, data: AgentCreate, catalog: ModelCatalog | None
 ) -> Agent:
     await _check_reasoning_effort(catalog, data.model_name, data.model_params.reasoning_effort)
+    _check_speaker(data.voice)
     app = await _require_app(session, app_id, lock=data.is_orchestrator)
     instructions_id = data.instructions_template_id
     instructions_body = await _template_body(session, instructions_id, TemplateKind.instructions)
@@ -124,6 +130,9 @@ async def update_agent(
         await _check_reasoning_effort(
             catalog, changes.get("model_name", agent.model_name), params.get("reasoning_effort")
         )
+    # an unchanged voice may be resent even if Sarvam has since dropped its speaker
+    if data.voice is not None and changes["voice"] != agent.voice:
+        _check_speaker(data.voice)
     if any(getattr(agent, f) != changes[f] for f in VERSIONED_FIELDS if f in changes):
         agent.version += 1
     for field, value in changes.items():

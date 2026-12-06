@@ -75,12 +75,14 @@ export function effortFor(model: ModelOption | undefined, current: string | null
 }
 
 /** `reasoning` is false when the chosen model is known to lack reasoning: effort is then never sent. */
-export function toUpdate(f: AgentForm, reasoning: boolean): AgentUpdate {
+/** `withVoice` is false when the voice fields are untouched: a stored speaker Sarvam later dropped must not block other edits. */
+export function toUpdate(f: AgentForm, reasoning: boolean, withVoice = true): AgentUpdate {
   const params = dropNulls(f.model_params) as ModelParams;
   if (!reasoning) delete params.reasoning_effort;
   return {
     name: f.name, description: f.description, instructions: f.instructions, tone: f.tone, languages: f.languages,
-    model_name: f.model_name, voice: dropNulls(f.voice) as AgentUpdate["voice"], model_params: params,
+    model_name: f.model_name, model_params: params,
+    ...(withVoice && { voice: dropNulls(f.voice) as AgentUpdate["voice"] }),
   };
 }
 

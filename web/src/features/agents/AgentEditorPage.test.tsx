@@ -216,6 +216,23 @@ it("changing language changes the list", async () => {
 it("an unsupported current speaker is kept and flagged", async () => {
   stubApi({ ...withVoices, "GET /admin/agents/g1": () => json({ ...agent, languages: ["bn-IN"] }) });
   existing();
-  expect(await screen.findByText("This voice does not support the selected language")).toBeInTheDocument();
+  expect(await screen.findByText("This voice is not available for the selected model or language")).toBeInTheDocument();
   expect(screen.getByLabelText("Speaker")).toHaveValue("Simran — English, customer");
+});
+
+it("editing only the name sends no voice, so a stale stored speaker cannot block the save", async () => {
+  const calls = stubApi({ ...withVoices, "GET /admin/agents/g1": () => json(agent), "PATCH /admin/agents/g1": () => json(agent) });
+  existing();
+  await userEvent.type(await screen.findByLabelText(/^Name/), "x");
+  await userEvent.click(screen.getByRole("button", { name: /save/i }));
+  await waitFor(() => expect(patchBody(calls).name).toBe("Billingx"));
+  expect(patchBody(calls)).not.toHaveProperty("voice");
+});
+
+it("changing a voice setting sends the voice", async () => {
+  const calls = stubApi({ ...withVoices, "GET /admin/agents/g1": () => json(agent), "PATCH /admin/agents/g1": () => json(agent) });
+  existing();
+  await userEvent.type(await screen.findByLabelText("Pace"), "1.5");
+  await userEvent.click(screen.getByRole("button", { name: /save/i }));
+  await waitFor(() => expect(patchBody(calls).voice.pace).toBe(1.5));
 });

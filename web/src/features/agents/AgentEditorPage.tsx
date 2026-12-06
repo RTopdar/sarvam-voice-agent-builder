@@ -63,7 +63,7 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
     const bodyOf = (id: string) => templates?.find((t) => t.id === id)?.body;
     const res = isNew
       ? await create({ appId, body: toCreate(values, reasoning, bodyOf) })
-      : await update({ id: agent.id, body: toUpdate(values, reasoning) });
+      : await update({ id: agent.id, body: toUpdate(values, reasoning, !!formState.dirtyFields.voice) });
     if (res.error) {
       // other 409s (e.g. a second orchestrator) are not about the slug field
       const slugTaken = /slug/i.test(errorMessage(res.error, ""));
