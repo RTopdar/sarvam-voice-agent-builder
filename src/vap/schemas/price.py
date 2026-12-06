@@ -10,7 +10,7 @@ from vap.schemas.base import StrictModel
 
 PlanTier = Literal["pay_as_you_go", "pro", "growth", "business"]
 ModelId = Annotated[str, Field(min_length=1, max_length=100)]
-InrPerUnit = Annotated[Decimal, Strict(False), Field(ge=0, le=1000)]
+InrPerUnit = Annotated[Decimal, Strict(False), Field(ge=0, le=1000, decimal_places=8)]
 Day = Annotated[date, Strict(False)]
 OptionalDay = Annotated[date | None, Strict(False)]
 

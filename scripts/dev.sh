@@ -39,10 +39,10 @@ if [ ! -f .env ]; then
   [ -f .env.example ] || die ".env.example missing"
   secret=$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')
   sed "s/^JWT_SECRET=.*/JWT_SECRET=${secret}/" .env.example > .env
-  chmod 600 .env
   grep -qE '^JWT_SECRET=[0-9a-f]{64}$' .env || die "failed to set JWT_SECRET in .env"
   echo "Created .env with a generated JWT_SECRET."
 fi
+chmod 600 .env
 if ! grep -qE '^SARVAM_API_KEY=.+' .env; then
   echo "NOTE: SARVAM_API_KEY is empty in .env. Only needed for latency probes and the live model list."
 fi
@@ -71,7 +71,7 @@ uv run python -m vap.cli seed-prices
 uv run python -m vap.cli seed-demo
 
 admin_email="${ADMIN_EMAIL:-admin@example.com}"
-admin_exists=$(ADMIN_CHECK_EMAIL="$admin_email" uv run python - <<'PY'
+admin_exists=$(ADMIN_CHECK_EMAIL="${admin_email,,}" uv run python - <<'PY'
 import asyncio, os
 from vap.core.config import get_settings
 from vap.db.engine import make_engine, make_session_factory

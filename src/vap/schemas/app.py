@@ -4,12 +4,13 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, model_validator
 
+from vap.core.sarvam_langs import SupportedLanguage
 from vap.schemas.base import StrictModel
 
 AppName = Annotated[str, Field(min_length=1, max_length=100)]
 AppSlug = Annotated[str, Field(pattern=r"^[a-z0-9-]{2,40}$")]
 GeneralInstruction = Annotated[str, Field(max_length=10_000)]
-LanguageCode = Annotated[str, Field(min_length=2, max_length=16)]
+LanguageCode = SupportedLanguage
 HistoryWindow = Annotated[int, Field(ge=2, le=100)]
 
 

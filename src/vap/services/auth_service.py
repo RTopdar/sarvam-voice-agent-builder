@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -33,7 +34,9 @@ def _aware(dt: datetime) -> datetime:
 
 async def register(session: AsyncSession, data: UserCreate) -> User:
     user = User(
-        email=data.email, hashed_password=security.hash_password(data.password), full_name=data.full_name
+        email=data.email,
+        hashed_password=await asyncio.to_thread(security.hash_password, data.password),
+        full_name=data.full_name
     )
     session.add(user)
     try:
@@ -60,7 +63,9 @@ async def _issue_pair(session: AsyncSession, settings: Settings, user_id: UUID) 
 
 async def login(session: AsyncSession, settings: Settings, email: str, password: str) -> TokenPair:
     user = await repo.get_by_email(session, email.strip().lower())
-    ok = security.verify_password(password, user.hashed_password if user else security.DUMMY_HASH)
+    ok = await asyncio.to_thread(
+        security.verify_password, password, user.hashed_password if user else security.DUMMY_HASH
+    )
     if not (user and ok and user.is_active):
         log.warning("auth.login_failed")
         raise AuthError("Incorrect email or password")
@@ -78,7 +83,7 @@ async def refresh(session: AsyncSession, settings: Settings, token: str) -> Toke
         raise AuthError("Invalid refresh token")
     if row.revoked_at is not None:
         # A rotated token was replayed: assume theft, kill the whole family.
-        await _revoke_all(session, row.user_id)
+        await revoke_all_for_user(session, row.user_id)
         log.warning("auth.refresh_reuse_detected", user_id=str(row.user_id))
         raise AuthError("Invalid refresh token")
     if _aware(row.expires_at) <= datetime.now(UTC):
@@ -86,8 +91,16 @@ async def refresh(session: AsyncSession, settings: Settings, token: str) -> Toke
     user = await repo.get_by_id(session, row.user_id)
     if user is None or not user.is_active:
         raise AuthError("Invalid refresh token")
-    row.revoked_at = datetime.now(UTC)
-    session.add(row)
+    # Conditional update: of two concurrent refreshes with the same token only one revokes the row.
+    won = await session.execute(
+        update(RefreshToken)  # type: ignore[arg-type]
+        .where(RefreshToken.id == row.id, RefreshToken.revoked_at.is_(None))  # type: ignore[union-attr]
+        .values(revoked_at=datetime.now(UTC))
+    )
+    if won.rowcount == 0:  # type: ignore[attr-defined]
+        await revoke_all_for_user(session, row.user_id)
+        log.warning("auth.refresh_reuse_detected", user_id=str(row.user_id))
+        raise AuthError("Invalid refresh token")
     return await _issue_pair(session, settings, user.id)  # commits the revoke too
 
 
@@ -103,7 +116,7 @@ async def logout(session: AsyncSession, settings: Settings, token: str) -> None:
         await session.commit()
 
 
-async def _revoke_all(session: AsyncSession, user_id: UUID) -> None:
+async def revoke_all_for_user(session: AsyncSession, user_id: UUID) -> None:
     await session.execute(
         update(RefreshToken)  # type: ignore[arg-type]
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))  # type: ignore[union-attr]

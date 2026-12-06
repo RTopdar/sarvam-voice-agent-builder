@@ -1,7 +1,7 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     access_token_ttl_min: int = Field(default=15, gt=0)
     refresh_token_ttl_days: int = Field(default=7, gt=0)
 
+    # open sign-up is a dev convenience: default on in dev, off in prod
+    allow_registration: bool = True
+    # shortcut: in-memory per-process limiter, see vap.api.rate_limit
+    rate_limit_enabled: bool = True
+
     sarvam_api_key: SecretStr | None = None
     sarvam_plan_tier: Literal["pay_as_you_go", "pro", "growth", "business"] = "pay_as_you_go"
     # a pause over ~1 s on a phone line reads as a dropped call
@@ -23,6 +28,20 @@ class Settings(BaseSettings):
     langfuse_host: str = "http://localhost:3000"
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _registration_default(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "allow_registration" not in data:
+            data = {**data, "allow_registration": data.get("env", "dev") == "dev"}
+        return data
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _no_placeholder_secret(cls, value: SecretStr) -> SecretStr:
+        if "change-me" in value.get_secret_value():
+            raise ValueError("JWT_SECRET is still the placeholder; generate one with `openssl rand -hex 32`")
+        return value
 
     @property
     def langfuse_enabled(self) -> bool:

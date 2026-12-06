@@ -52,7 +52,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await engine.dispose()
         log.info("app.stopped")
 
-    app = FastAPI(title="Voice Agent Platform", lifespan=lifespan)
+    # prod serves no interactive docs or schema
+    app = FastAPI(
+        title="Voice Agent Platform",
+        lifespan=lifespan,
+        docs_url=None if settings.env == "prod" else "/docs",
+        redoc_url=None if settings.env == "prod" else "/redoc",
+        openapi_url=None if settings.env == "prod" else "/openapi.json",
+    )
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router)
 

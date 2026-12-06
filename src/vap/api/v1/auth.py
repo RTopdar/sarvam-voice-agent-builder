@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from vap.api.deps import SessionDep, SettingsDep
+from vap.api.rate_limit import limit_auth
 from vap.schemas.user import RefreshRequest, TokenPair, UserCreate, UserRead
 from vap.services import auth_service
 
@@ -14,8 +15,15 @@ def _unauthorized(exc: auth_service.AuthError) -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc), {"WWW-Authenticate": "Bearer"})
 
 
-@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-async def register(data: UserCreate, session: SessionDep) -> UserRead:
+@router.post(
+    "/register",
+    response_model=UserRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_auth)],
+)
+async def register(data: UserCreate, session: SessionDep, settings: SettingsDep) -> UserRead:
+    if not settings.allow_registration:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Registration is disabled")
     try:
         user = await auth_service.register(session, data)
     except auth_service.EmailTaken as exc:
@@ -23,7 +31,7 @@ async def register(data: UserCreate, session: SessionDep) -> UserRead:
     return UserRead.model_validate(user)
 
 
-@router.post("/login", response_model=TokenPair)
+@router.post("/login", response_model=TokenPair, dependencies=[Depends(limit_auth)])
 async def login(
     form: Annotated[OAuth2PasswordRequestForm, Depends()], session: SessionDep, settings: SettingsDep
 ) -> TokenPair:

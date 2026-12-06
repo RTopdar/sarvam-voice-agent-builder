@@ -6,6 +6,7 @@ os.environ.update(
     LANGFUSE_PUBLIC_KEY="",
     LANGFUSE_SECRET_KEY="",
     SARVAM_API_KEY="",  # env beats .env: tests never see a developer's real key
+    RATE_LIMIT_ENABLED="false",  # tests that exercise the limiter turn it on
 )
 
 from collections.abc import AsyncIterator  # noqa: E402
@@ -18,17 +19,25 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
 import vap.models  # noqa: E402, F401
+from vap.api import rate_limit  # noqa: E402
 from vap.api.v1.admin_latency import get_probe_streamer  # noqa: E402
-from vap.core.config import get_settings  # noqa: E402
+from vap.core.config import Settings, get_settings  # noqa: E402
 from vap.core.security import hash_password  # noqa: E402
 from vap.db.engine import make_engine, make_session_factory  # noqa: E402
 from vap.main import create_app  # noqa: E402
 from vap.models.user import User  # noqa: E402
 from vap.services.model_catalog import ModelCatalog  # noqa: E402
 
+Settings.model_config["env_file"] = None  # a developer's .env must never leak into tests
+
 ADMIN_EMAIL = "admin@example.com"
 USER_EMAIL = "member@example.com"
 PASSWORD = "correct-horse-battery"  # noqa: S105
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limiter() -> None:
+    rate_limit.reset()
 
 
 @pytest.fixture

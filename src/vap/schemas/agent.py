@@ -2,10 +2,10 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import AfterValidator, ConfigDict, Field, Strict, model_validator
+from pydantic import ConfigDict, Field, Strict, model_validator
 
 from vap.core.constants import DEFAULT_MODEL
-from vap.core.sarvam_langs import SUPPORTED_LANGUAGE_CODES
+from vap.core.sarvam_langs import SupportedLanguage
 from vap.schemas.base import StrictModel
 from vap.schemas.sarvam_config import ModelParams, VoiceConfig
 
@@ -16,13 +16,7 @@ Instructions = Annotated[str, Field(max_length=20_000)]
 Tone = Annotated[str, Field(max_length=2_000)]
 
 
-def _supported(code: str) -> str:
-    if code not in SUPPORTED_LANGUAGE_CODES:
-        raise ValueError(f"unsupported language code {code!r}")
-    return code
-
-
-Languages = list[Annotated[str, AfterValidator(_supported)]]
+Languages = list[SupportedLanguage]
 LanguageList = Annotated[Languages, Field(min_length=1)]
 TemplateId = Annotated[UUID, Strict(False)]
 
