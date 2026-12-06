@@ -58,12 +58,14 @@ it("second 401 logs out", async () => {
   const res = await ping(1);
   expect(res.isError).toBe(true);
   expect(store.getState().auth.accessToken).toBeNull();
+  expect(count("/auth/logout")).toBe(0);
 });
 
 it("failed refresh logs out", async () => {
   const { store, ping } = setup(() => json(401));
   await ping(1);
   expect(store.getState().auth.accessToken).toBeNull();
+  expect(count("/auth/logout")).toBe(0);
 });
 
 it("late 401 after refresh retries without a second refresh", async () => {
@@ -95,6 +97,16 @@ it("adopts a newer token stored by another tab instead of refreshing", async () 
 
 it("refresh network error or 5xx does not log out", async () => {
   const { store, ping } = setup((r) => (r.url.endsWith("/auth/refresh") ? json(503) : json(401)));
+  const res = await ping(1);
+  expect(res.isError).toBe(true);
+  expect(store.getState().auth.accessToken).toBe("old");
+});
+
+it("network error during refresh keeps the session", async () => {
+  const { store, ping } = setup((r) => {
+    if (r.url.endsWith("/auth/refresh")) throw new TypeError("network down");
+    return json(401);
+  });
   const res = await ping(1);
   expect(res.isError).toBe(true);
   expect(store.getState().auth.accessToken).toBe("old");

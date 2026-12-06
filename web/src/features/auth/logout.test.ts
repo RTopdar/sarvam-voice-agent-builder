@@ -24,11 +24,15 @@ it("logout thunk posts the refresh token once, then clears state", async () => {
   expect(bodies[0]).toBe('POST /api/v1/auth/logout {"refresh_token":"r1"}');
 });
 
-it("logout without a token makes no request", () => {
-  const f = vi.fn();
-  vi.stubGlobal("fetch", f);
+it("logout without a token makes no request", async () => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (r: Request) => {
+    urls.push(r.url);
+    return new Response(null, { status: 204 });
+  });
   makeStore().dispatch(logout());
-  expect(f).not.toHaveBeenCalled();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(urls.filter((u) => u.endsWith("/auth/logout"))).toHaveLength(0);
 });
 
 it("cached query data is gone after logout", async () => {
