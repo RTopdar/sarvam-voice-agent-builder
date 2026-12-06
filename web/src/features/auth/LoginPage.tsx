@@ -17,7 +17,8 @@ type Form = z.infer<typeof schema>;
 export function LoginPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const from = (useLocation().state as { from?: string } | null)?.from ?? "/apps";
+  const requested = (useLocation().state as { from?: string } | null)?.from;
+  const from = requested && /^\/(?!\/)/.test(requested) ? requested : "/apps";
   const [login] = useLoginMutation();
   const [loadMe] = useLazyMeQuery();
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +32,8 @@ export function LoginPage() {
     const tokens = await login(values);
     if (tokens.error) {
       const d = (tokens.error as { data?: { detail?: unknown } }).data?.detail;
-      return setError(typeof d === "string" ? d : "Login failed");
+      const first = Array.isArray(d) ? (d[0] as { msg?: unknown } | undefined)?.msg : d;
+      return setError(typeof first === "string" ? first : "Login failed");
     }
     dispatch(tokensReceived(tokens.data));
     const me = await loadMe();

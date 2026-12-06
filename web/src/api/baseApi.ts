@@ -1,5 +1,5 @@
 import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
-import { loggedOut, tokensReceived, type AuthState, type TokenPair } from "../features/auth/authSlice";
+import { authReplaced, loadAuth, loggedOut, tokensReceived, type AuthState, type TokenPair } from "../features/auth/authSlice";
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: `${location.origin}/api/v1`,
@@ -10,44 +10,62 @@ const rawBaseQuery = fetchBaseQuery({
   },
 });
 
-const AUTH_PATHS = ["/auth/login", "/auth/refresh"];
+const AUTH_PATHS = ["/auth/login", "/auth/refresh", "/auth/logout"];
 const pathOf = (a: string | FetchArgs) => (typeof a === "string" ? a : a.url);
 
+type RefreshOutcome = "ok" | "dead" | "failed";
 // Shared in-flight refresh so parallel 401s refresh once.
-let refreshing: Promise<boolean> | null = null;
+let refreshing: Promise<RefreshOutcome> | null = null;
 
 export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
   extra,
 ) => {
+  const auth = () => (api.getState() as { auth: AuthState }).auth;
+  const sentToken = auth().accessToken;
   const result = await rawBaseQuery(args, api, extra);
   if (result.error?.status !== 401 || AUTH_PATHS.includes(pathOf(args))) return result;
 
-  const refreshToken = (api.getState() as { auth: AuthState }).auth.refreshToken;
-  refreshing ??= (async () => {
+  // Token already rotated (late 401) or rotated by another tab: just retry, no refresh.
+  if (!refreshing && auth().accessToken === sentToken) {
+    const stored = loadAuth();
+    if (stored.refreshToken && stored.refreshToken !== auth().refreshToken) api.dispatch(authReplaced(stored));
+  }
+  if (auth().accessToken !== sentToken) return retryOnce();
+
+  refreshing ??= (async (): Promise<RefreshOutcome> => {
     try {
-      if (!refreshToken) return false;
+      const refreshToken = auth().refreshToken;
+      if (!refreshToken) return "dead";
       const r = await rawBaseQuery(
         { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken } },
         api,
         extra,
       );
-      if (!r.data) return false;
-      api.dispatch(tokensReceived(r.data as TokenPair));
-      return true;
+      if (r.data) {
+        api.dispatch(tokensReceived(r.data as TokenPair));
+        return "ok";
+      }
+      return r.error?.status === 401 || r.error?.status === 403 ? "dead" : "failed";
     } finally {
       queueMicrotask(() => (refreshing = null));
     }
   })();
 
-  if (!(await refreshing)) {
+  const outcome = await refreshing;
+  if (outcome === "failed") return result;
+  if (outcome === "dead") {
     api.dispatch(loggedOut());
     return result;
   }
-  const retry = await rawBaseQuery(args, api, extra);
-  if (retry.error?.status === 401) api.dispatch(loggedOut());
-  return retry;
+  return retryOnce();
+
+  async function retryOnce() {
+    const retry = await rawBaseQuery(args, api, extra);
+    if (retry.error?.status === 401) api.dispatch(loggedOut());
+    return retry;
+  }
 };
 
 export const baseApi = createApi({

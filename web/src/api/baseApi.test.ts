@@ -1,6 +1,6 @@
 import { configureStore } from "@reduxjs/toolkit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { authReducer, tokensReceived } from "../features/auth/authSlice";
+import { authReducer, STORAGE_KEY, tokensReceived } from "../features/auth/authSlice";
 import { baseApi } from "./baseApi";
 
 const json = (status: number, body: unknown = {}) =>
@@ -64,4 +64,38 @@ it("failed refresh logs out", async () => {
   const { store, ping } = setup(() => json(401));
   await ping(1);
   expect(store.getState().auth.accessToken).toBeNull();
+});
+
+it("late 401 after refresh retries without a second refresh", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const { ping } = setup(async (r) => {
+    if (r.url.endsWith("/auth/refresh")) return json(200, tokens);
+    if (r.url.endsWith("/ping/2")) await gate; // in flight with the old token
+    return r.headers.get("Authorization") === "Bearer new" ? json(200, {}) : json(401);
+  });
+  const slow = ping(2);
+  const fast = await ping(1);
+  expect(fast.isSuccess).toBe(true);
+  release();
+  expect((await slow).isSuccess).toBe(true);
+  expect(count("/auth/refresh")).toBe(1);
+});
+
+it("adopts a newer token stored by another tab instead of refreshing", async () => {
+  const { store, ping } = setup((r) =>
+    r.headers.get("Authorization") === "Bearer tab2" ? json(200, {}) : json(401),
+  );
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ accessToken: "tab2", refreshToken: "r9", user: null }));
+  const res = await ping(1);
+  expect(res.isSuccess).toBe(true);
+  expect(count("/auth/refresh")).toBe(0);
+  expect(store.getState().auth.refreshToken).toBe("r9");
+});
+
+it("refresh network error or 5xx does not log out", async () => {
+  const { store, ping } = setup((r) => (r.url.endsWith("/auth/refresh") ? json(503) : json(401)));
+  const res = await ping(1);
+  expect(res.isError).toBe(true);
+  expect(store.getState().auth.accessToken).toBe("old");
 });

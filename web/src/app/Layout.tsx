@@ -2,7 +2,7 @@ import { AppBar, Box, Drawer, IconButton, List, ListItemButton, ListItemText, Me
 import AccountCircle from "@mui/icons-material/AccountCircle";
 import { Suspense, useState } from "react";
 import { NavLink, Outlet } from "react-router";
-import { loggedOut } from "../features/auth/authSlice";
+import { logout } from "../features/auth/authApi";
 import { useAppDispatch, useAppSelector } from "./hooks";
 
 const WIDTH = 200;
@@ -28,7 +28,7 @@ export function Layout() {
           </IconButton>
           <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
             <MenuItem disabled>{email}</MenuItem>
-            <MenuItem onClick={() => dispatch(loggedOut())}>Log out</MenuItem>
+            <MenuItem onClick={() => dispatch(logout())}>Log out</MenuItem>
           </Menu>
         </Toolbar>
       </AppBar>

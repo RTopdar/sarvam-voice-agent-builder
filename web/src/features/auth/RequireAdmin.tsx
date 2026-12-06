@@ -1,7 +1,8 @@
 import { Alert, Box, Button } from "@mui/material";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import { loggedOut, selectIsAdmin, selectIsAuthenticated } from "./authSlice";
+import { logout } from "./authApi";
+import { selectIsAdmin, selectIsAuthenticated } from "./authSlice";
 
 export function RequireAdmin() {
   const dispatch = useAppDispatch();
@@ -13,7 +14,7 @@ export function RequireAdmin() {
   if (!admin) {
     return (
       <Box sx={{ p: 4 }}>
-        <Alert severity="error" action={<Button color="inherit" onClick={() => dispatch(loggedOut())}>Log out</Button>}>
+        <Alert severity="error" action={<Button color="inherit" onClick={() => dispatch(logout())}>Log out</Button>}>
           Admin access required
         </Alert>
       </Box>

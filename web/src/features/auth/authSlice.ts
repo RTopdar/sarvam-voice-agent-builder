@@ -44,13 +44,16 @@ const slice = createSlice({
     userLoaded(s, a: PayloadAction<User>) {
       s.user = a.payload;
     },
+    authReplaced(_s, a: PayloadAction<AuthState>) {
+      return a.payload;
+    },
     loggedOut() {
       return { accessToken: null, refreshToken: null, user: null };
     },
   },
 });
 
-export const { tokensReceived, userLoaded, loggedOut } = slice.actions;
+export const { tokensReceived, userLoaded, authReplaced, loggedOut } = slice.actions;
 export const authReducer = slice.reducer;
 
 type Root = { auth: AuthState };
