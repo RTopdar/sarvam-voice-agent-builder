@@ -351,7 +351,8 @@ async def test_measure_stream_reads_usage_from_trailing_usage_only_chunk() -> No
     assert result.ttft_ms == 200
 
 
-def test_real_streamer_requests_stream_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_real_streamer_does_not_pass_stream_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    # the Sarvam SDK rejects stream_options; usage arrives by default on a trailing chunk
     seen: dict[str, Any] = {}
 
     class FakeChat:
@@ -363,8 +364,22 @@ def test_real_streamer_requests_stream_usage(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(latency_probe, "ChatSarvam", FakeChat)
     assert latency_probe.sarvam_streamer(None)("m", "p") == "stream"
-    assert seen["model_kwargs"] == {"stream_options": {"include_usage": True}}
+    assert "model_kwargs" not in seen
+    assert "stream_options" not in str(seen)
     assert seen["max_tokens"] == constants.PROBE_MAX_TOKENS == 1024
+
+
+async def test_measure_stream_usage_chunk_followed_by_chunk_without_usage() -> None:
+    clock = Clock()
+    usage = {"input_tokens": 21, "output_tokens": 3, "total_tokens": 24}
+    steps = [
+        (0.1, Chunk(additional_kwargs={"reasoning_content": "r"})),
+        (0.1, Chunk("hi")),
+        (0.1, Chunk("", usage_metadata=usage)),
+        (0.1, Chunk("")),
+    ]
+    result = await measure_stream(_stream(clock, steps), clock)
+    assert result.output_tokens == 3
 
 
 async def _probe_errors(

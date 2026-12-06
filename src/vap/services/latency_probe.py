@@ -49,7 +49,7 @@ async def measure_stream(
     tokens: int | None = None
     finish_reason: str | None = None
     async for chunk in chunks:
-        # usage arrives on a trailing empty-content chunk (stream_options.include_usage)
+        # usage arrives by default on a trailing empty-content chunk (the SDK rejects stream_options)
         usage = getattr(chunk, "usage_metadata", None) or {}
         tokens = usage.get("output_tokens", tokens)
         finish_reason = (getattr(chunk, "response_metadata", None) or {}).get("finish_reason", finish_reason)
@@ -83,7 +83,6 @@ def sarvam_streamer(api_key: SecretStr | None) -> ProbeStreamer:
             "model_name": model_id,
             "streaming": True,
             "max_tokens": constants.PROBE_MAX_TOKENS,
-            "model_kwargs": {"stream_options": {"include_usage": True}},
             "sarvam_api_key": api_key,
         }
         llm = ChatSarvam(**fields)
