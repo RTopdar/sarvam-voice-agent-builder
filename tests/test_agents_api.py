@@ -253,3 +253,22 @@ async def test_unknown_template_id_with_explicit_instructions_404(
 async def test_agents_routes_401_without_token(client: AsyncClient) -> None:
     assert (await client.get(f"{ADMIN}/apps/{UNKNOWN}/agents")).status_code == 401
     assert (await client.delete(f"{ADMIN}/agents/{UNKNOWN}")).status_code == 401
+
+
+async def test_deactivate_agent_rereads_state_under_lock(
+    client: AsyncClient, admin_headers: dict, app_id: str, session: AsyncSession
+) -> None:
+    from uuid import UUID
+
+    from vap.services import agent_service
+
+    await _create(client, admin_headers, app_id, "first")
+    second = (await _create(client, admin_headers, app_id, "second")).json()
+    stale = await session.get(Agent, UUID(second["id"]))  # cached as a plain, non-orchestrator agent
+    assert stale is not None
+    sw = await client.post(
+        f"{ADMIN}/apps/{app_id}/orchestrator", json={"agent_id": second["id"]}, headers=admin_headers
+    )
+    assert sw.status_code == 200
+    with pytest.raises(agent_service.OrchestratorConflict):
+        await agent_service.deactivate_agent(session, UUID(second["id"]))

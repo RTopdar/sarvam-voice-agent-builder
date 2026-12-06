@@ -1,6 +1,7 @@
 from uuid import UUID
 
-from sqlalchemy import Index
+from sqlalchemy import Column, Enum, Index
+from sqlmodel import Field
 
 from vap.models.base import IdTimestamps
 from vap.models.enums import SampleSource, Stage
@@ -8,11 +9,16 @@ from vap.models.enums import SampleSource, Stage
 
 class LatencySample(IdTimestamps, table=True):
     __tablename__ = "latency_sample"  # type: ignore
-    __table_args__ = (Index("ix_latency_sample_model_created", "model_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_latency_sample_model_created", "model_id", "created_at"),
+        Index("ix_latency_sample_created_at", "created_at"),
+    )
 
-    stage: Stage
+    stage: Stage = Field(sa_column=Column(Enum(Stage, name="latency_stage"), nullable=False))
     model_id: str
-    source: SampleSource
+    source: SampleSource = Field(
+        sa_column=Column(Enum(SampleSource, name="latency_source"), nullable=False)
+    )
     first_token_ms: int | None = None
     ttft_ms: int | None = None
     total_ms: int

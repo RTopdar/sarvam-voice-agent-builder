@@ -136,9 +136,8 @@ async def update_agent(
 
 async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
     agent = await get_agent(session, agent_id)
-    if agent.is_orchestrator:
-        await repo.lock_app(session, agent.app_id)
-        await session.refresh(agent)
+    await repo.lock_app(session, agent.app_id)
+    await session.refresh(agent)
     if agent.is_active and agent.is_orchestrator:
         raise OrchestratorConflict("Set another orchestrator first")
     agent.is_active = False

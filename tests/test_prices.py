@@ -138,3 +138,10 @@ def _row(effective_from: date, value: str) -> Price:
         inr_per_unit=Decimal(value),
         effective_from=effective_from,
     )
+
+
+async def test_inr_per_unit_nine_decimals_422(client: AsyncClient, admin_headers: dict) -> None:
+    r = await client.post(BASE, json={**PRICE, "inr_per_unit": "0.123456789"}, headers=admin_headers)
+    assert r.status_code == 422
+    ok = await client.post(BASE, json={**PRICE, "inr_per_unit": "0.12345678"}, headers=admin_headers)
+    assert ok.status_code == 201

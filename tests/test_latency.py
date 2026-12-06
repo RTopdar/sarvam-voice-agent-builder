@@ -426,3 +426,38 @@ async def test_reasoning_only_under_cap_stays_empty_response(
         Chunk("", usage_metadata={"output_tokens": 50}),
     ]
     assert await _probe_errors(client, admin_headers, monkeypatch, chunks) == {"EmptyResponse"}
+
+
+async def test_probe_deadline_rolls_back_session(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(constants, "PROBE_TOTAL_TIMEOUT_S", 0.05)
+    rolled_back: list[bool] = []
+    real_rollback = session.rollback
+
+    async def spy() -> None:
+        rolled_back.append(True)
+        await real_rollback()
+
+    monkeypatch.setattr(session, "rollback", spy)
+
+    def hang(_model: str, _prompt: str) -> AsyncIterator[Chunk]:
+        async def gen() -> AsyncIterator[Chunk]:
+            await asyncio.sleep(1)
+            yield Chunk("x")
+
+        return gen()
+
+    monkeypatch.setattr(constants, "PROBE_TIMEOUT_S", 5)
+    await latency_probe.run_probe(session, hang, ["m"], 1)
+    assert rolled_back == [True]
+
+
+async def test_window_cap_applies_per_group(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    from vap.repositories import latency as repo
+
+    monkeypatch.setattr(repo, "WINDOW_CAP", 3)
+    for _ in range(5):
+        await record_sample(session, sample(model_id="busy"))
+    await record_sample(session, sample(model_id="quiet"))
+    rows = await repo.recent_samples(session, None, None, None, 7)
+    counts = {m: sum(r.model_id == m for r in rows) for m in ("busy", "quiet")}
+    assert counts == {"busy": 3, "quiet": 1}

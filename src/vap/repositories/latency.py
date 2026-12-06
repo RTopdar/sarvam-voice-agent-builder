@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from datetime import timedelta
 
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
@@ -18,12 +19,25 @@ async def recent_samples(
     stage: Stage | None,
     days: int,
 ) -> Sequence[LatencySample]:
-    query = select(LatencySample).where(col(LatencySample.created_at) >= utcnow() - timedelta(days=days))
+    # newest WINDOW_CAP rows per (model, stage, source), so a busy group cannot starve the others
+    rank = func.row_number().over(
+        partition_by=(col(LatencySample.model_id), col(LatencySample.stage), col(LatencySample.source)),
+        order_by=col(LatencySample.created_at).desc(),
+    )
+    inner = select(col(LatencySample.id).label("id"), rank.label("rank")).where(
+        col(LatencySample.created_at) >= utcnow() - timedelta(days=days)
+    )
     if source is not None:
-        query = query.where(col(LatencySample.source) == source)
+        inner = inner.where(col(LatencySample.source) == source)
     if model_id is not None:
-        query = query.where(col(LatencySample.model_id) == model_id)
+        inner = inner.where(col(LatencySample.model_id) == model_id)
     if stage is not None:
-        query = query.where(col(LatencySample.stage) == stage)
-    query = query.order_by(col(LatencySample.created_at).desc()).limit(WINDOW_CAP)
+        inner = inner.where(col(LatencySample.stage) == stage)
+    ranked = inner.subquery()
+    query = (
+        select(LatencySample)
+        .join(ranked, ranked.c.id == col(LatencySample.id))
+        .where(ranked.c.rank <= WINDOW_CAP)
+        .order_by(col(LatencySample.created_at).desc())
+    )
     return (await session.execute(query)).scalars().all()

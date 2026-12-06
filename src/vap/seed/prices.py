@@ -32,6 +32,7 @@ class SeedPrice:
     inr_per_unit: Decimal
     effective_to: date | None = None
     source_note: str = SOURCE_NOTE
+    effective_from: date = SEED_EFFECTIVE_FROM
 
 
 def _row(
@@ -94,7 +95,7 @@ SEED_PRICES: list[SeedPrice] = [
 async def seed_prices(session: AsyncSession) -> int:
     inserted = 0
     for row in SEED_PRICES:
-        existing = await repo.get_by_key(session, row.model_id, row.unit, row.plan_tier, SEED_EFFECTIVE_FROM)
+        existing = await repo.get_by_key(session, row.model_id, row.unit, row.plan_tier, row.effective_from)
         if existing is not None:
             continue
         session.add(
@@ -103,7 +104,7 @@ async def seed_prices(session: AsyncSession) -> int:
                 unit=row.unit,
                 plan_tier=row.plan_tier,
                 inr_per_unit=row.inr_per_unit,
-                effective_from=SEED_EFFECTIVE_FROM,
+                effective_from=row.effective_from,
                 effective_to=row.effective_to,
                 source_note=row.source_note,
             )

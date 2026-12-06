@@ -117,4 +117,5 @@ async def run_probe(session: AsyncSession, streamer: ProbeStreamer, model_ids: l
                     for prompt in constants.PROBE_PROMPTS:
                         await record_sample(session, await _one_call(streamer, model_id, prompt))
     except TimeoutError:
+        await session.rollback()  # the deadline may have cut a commit mid-flight
         log.warning("latency.probe_deadline", limit_s=constants.PROBE_TOTAL_TIMEOUT_S)
