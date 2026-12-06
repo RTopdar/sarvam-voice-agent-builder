@@ -29,6 +29,7 @@ A voice agent builder for Indian call centres and BPO teams, built on [Sarvam AI
 | Apps, agents, prompt templates | Built | CRUD behind admin auth. Agents belong to one app. One orchestrator per app. Templates are copied into agents. An agent's `version` increments only when instructions, tone, model, model parameters, languages or voice change |
 | Agent config validated against the documented Sarvam schema (offline) | Built | `model_params` (temperature, top_p, max_tokens, reasoning_effort) and voice (`bulbul:v4-flash` or `bulbul:v3`, speaker per model) are checked at the API. Nothing is sent to Sarvam to check them; `scripts/live_check_sarvam.py` is an opt-in live check |
 | Prompt composition and token meter | Built | Layers are counted with tiktoken `o200k_base`. Shown as an estimate, not a bill |
+| Voice picker | Built | The agent editor lists only the Sarvam speakers that fit the chosen languages, from the installed SDK catalog |
 | Rupee price table | Built | Seeded from the Sarvam pricing page (ex-GST), admin-editable, with dated price windows |
 | Live Sarvam model catalog | Built | Fetched from Sarvam `/v2/models` with a TTL cache. Chat models that support tools, joined with prices. Models without a price show "price unknown" |
 | Latency probes | Built | Streamed probes per model, with p50, p90 and p95 and a 1 s response-gap budget flag |

@@ -23,6 +23,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [core_tracing](/doc/feature/core_tracing.md) — core/tracing.py, Langfuse init/shutdown
 - [core_constants](/doc/feature/core_constants.md) — DEFAULT_MODEL and latency probe constants
 - [core_sarvam_langs](/doc/feature/core_sarvam_langs.md) — supported language codes
+- [core_sarvam_voices](/doc/feature/core_sarvam_voices.md) — TTS speakers per model and language, voices dropdown
 
 ### Data
 - [db_engine](/doc/feature/db_engine.md) — db/engine.py, async engine + sessions

@@ -187,3 +187,35 @@ it("Enter in a field saves", async () => {
   await userEvent.type(await screen.findByLabelText(/^Name/), "x{Enter}");
   await waitFor(() => expect(calls.some((c) => c.key === "PATCH /admin/agents/g1")).toBe(true));
 });
+
+const voice = (speaker: string, label: string, languages: string[]) => ({ speaker, label, languages, style: null });
+const voices = [voice("simran_en_customer", "Simran — English, customer", ["en-IN"]), voice("roopa_bn_conversational", "Roopa — Bengali, conversational", ["bn-IN"])];
+const withVoices = { ...common, "GET /admin/voices": () => json(voices) };
+const speakerOptions = async () => {
+  await userEvent.click(await screen.findByLabelText("Speaker"));
+  return screen.queryAllByRole("option").map((o) => o.textContent);
+};
+
+it("voices appear for the chosen language", async () => {
+  stubApi({ ...withVoices, "GET /admin/agents/g1": () => json(agent) });
+  existing();
+  expect(await speakerOptions()).toEqual(["Simran — English, customer"]);
+  expect(screen.getByText("These are the speakers available for English")).toBeInTheDocument();
+});
+
+it("changing language changes the list", async () => {
+  stubApi({ ...withVoices, "GET /admin/agents/g1": () => json(agent) });
+  existing();
+  await screen.findByText("These are the speakers available for English");
+  await userEvent.click(screen.getByLabelText("Languages"));
+  await userEvent.click(await screen.findByRole("option", { name: "Bengali (bn-IN)" }));
+  expect(await screen.findByText("These are the speakers available for English and Bengali")).toBeInTheDocument();
+  expect(await speakerOptions()).toEqual(["Simran — English, customer", "Roopa — Bengali, conversational"]);
+});
+
+it("an unsupported current speaker is kept and flagged", async () => {
+  stubApi({ ...withVoices, "GET /admin/agents/g1": () => json({ ...agent, languages: ["bn-IN"] }) });
+  existing();
+  expect(await screen.findByText("This voice does not support the selected language")).toBeInTheDocument();
+  expect(screen.getByLabelText("Speaker")).toHaveValue("Simran — English, customer");
+});

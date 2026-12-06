@@ -1,7 +1,8 @@
 import { Autocomplete, Chip, MenuItem, Stack, TextField } from "@mui/material";
 import { Controller, useWatch, type Control } from "react-hook-form";
 import { LANGUAGES, LANGUAGE_CODES } from "../../../lib/languages";
-import { NumberInput, TextInput } from "../../../lib/fields";
+import { NumberInput } from "../../../lib/fields";
+import { useListVoicesQuery } from "../voicesApi";
 import type { AgentForm } from "../agentSchema";
 
 export function LanguageSection({ control }: { control: Control<AgentForm> }) {
@@ -12,6 +13,37 @@ export function LanguageSection({ control }: { control: Control<AgentForm> }) {
         renderValue={(v, props) => v.map((c) => <Chip {...props({ index: v.indexOf(c) })} key={c} size="small" label={c} />)}
         renderInput={(p) => <TextField {...p} label="Languages" error={!!fieldState.error} helperText={fieldState.error?.message} />} />
     )} />
+  );
+}
+
+const joinNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : (names[0] ?? ""));
+
+function SpeakerField({ control }: { control: Control<AgentForm> }) {
+  const [model, languages] = useWatch({ control, name: ["voice.model", "languages"] });
+  const voices = useListVoicesQuery(model);
+  const names = languages.map((c) => LANGUAGES[c] ?? c);
+  const all = voices.data ?? [];
+  // A voice fits if it supports at least one chosen language.
+  const fits = all.filter((v) => v.languages.some((l) => languages.includes(l)));
+  const label = (s: string) => all.find((v) => v.speaker === s)?.label ?? s;
+  let help = `These are the speakers available for ${joinNames(names)}`;
+  if (voices.isLoading) help = "Loading the available speakers...";
+  else if (voices.isError) help = "Could not load the speaker list. Your current choice is kept.";
+  else if (fits.length === 0) help = `No speakers found for ${joinNames(names)} with this voice model. Try another language or voice model.`;
+  return (
+    <Controller control={control} name="voice.speaker" render={({ field, fieldState }) => {
+      const missing = field.value && !voices.isLoading && !voices.isError && !fits.some((v) => v.speaker === field.value);
+      const options = [...fits.map((v) => v.speaker), ...(field.value && missing ? [field.value] : [])];
+      return (
+        <Stack spacing={1}>
+          <Autocomplete options={options} value={field.value || null} loading={voices.isLoading} noOptionsText="No speakers to show"
+            onChange={(_, v) => field.onChange(v ?? "")} getOptionLabel={label} blurOnSelect
+            renderInput={(p) => <TextField {...p} label="Speaker" inputRef={field.ref} error={!!fieldState.error}
+              helperText={fieldState.error?.message ?? help} />} />
+          {missing && <Chip color="warning" size="small" sx={{ alignSelf: "flex-start" }} label="This voice does not support the selected language" />}
+        </Stack>
+      );
+    }} />
   );
 }
 
@@ -27,8 +59,7 @@ export function VoiceSection({ control, onModelChange }: { control: Control<Agen
           <MenuItem value="bulbul:v3">bulbul:v3</MenuItem>
         </TextField>
       )} />
-      <TextInput control={control} name="voice.speaker" label="Speaker"
-        helperText={v4 ? "e.g. simran_en_customer" : "e.g. anushka (single lowercase word)"} />
+      <SpeakerField control={control} />
       <NumberInput control={control} name="voice.pace" label="Pace" slotProps={{ htmlInput: { min: 0.5, max: 2, step: 0.1 } }} helperText="0.5 - 2.0" />
       {v4 && (
         <>

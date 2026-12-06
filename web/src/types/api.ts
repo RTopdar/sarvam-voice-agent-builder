@@ -33,6 +33,12 @@ export interface VoiceConfig {
   pitch?: number;
   loudness?: number;
 }
+export interface VoiceOption {
+  speaker: string;
+  label: string;
+  languages: string[];
+  style: string | null;
+}
 export interface ModelParams {
   temperature?: number;
   top_p?: number;
