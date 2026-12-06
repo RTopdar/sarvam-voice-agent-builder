@@ -1,0 +1,124 @@
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from typing import Any
+
+from langchain.agents import create_agent
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessageChunk, BaseMessage, ToolMessage
+from langchain_core.tools import BaseTool
+from langchain_sarvam import ChatSarvam
+from langgraph.graph.state import CompiledStateGraph
+from pydantic import SecretStr
+
+from vap.core.config import Settings
+from vap.models.agent import Agent
+from vap.runtime.tools import limit_middleware
+from vap.services.ledger_service import Units
+from vap.services.prompt_service import count_tokens
+
+CompiledAgent = CompiledStateGraph[Any, Any, Any, Any]
+MS = 1000
+
+
+@dataclass
+class ContentDelta:
+    text: str
+
+
+@dataclass
+class HandoffRequested:
+    target: str
+    issue_summary: str
+    announcement: str
+
+
+@dataclass
+class LlmDone:
+    units: Units
+    ttft_ms: int | None
+    total_ms: int
+    estimated: bool
+    empty_due_to_length: bool
+
+
+LlmEvent = ContentDelta | HandoffRequested | LlmDone
+
+
+def make_chat_model(agent: Agent, api_key: SecretStr) -> BaseChatModel:
+    params = {k: v for k, v in agent.model_params.items() if k != "stream_options"}  # D-LLM-2: never sent
+    fields: dict[str, Any] = {"model_name": agent.model_name, "streaming": True, "sarvam_api_key": api_key}
+    return ChatSarvam(**fields, **params)
+
+
+def build_agent(model: BaseChatModel, tools: list[BaseTool], settings: Settings) -> CompiledAgent:
+    # built per turn, not cached: about 1.5 ms (D-LLM-6); the system prompt travels in the input messages
+    return create_agent(model, tools=tools, middleware=limit_middleware(settings))
+
+
+def partial_units(content_so_far: str, prompt_tokens_est: int) -> Units:
+    """Estimated units for a cancelled stream (barge-in): no usage chunk arrived."""
+    return Units(input_tokens=prompt_tokens_est, output_tokens=count_tokens(content_so_far))
+
+
+def _transfer(message: AIMessageChunk | None) -> HandoffRequested | None:
+    for call in message.tool_calls if message else []:
+        if call["name"] == "transfer_to":
+            a = call["args"]
+            return HandoffRequested(a["target"], a["issue_summary"], a["announcement"])
+    return None
+
+
+async def stream_llm_turn(
+    graph: CompiledAgent, messages: list[BaseMessage], clock: Callable[[], float] = time.monotonic
+) -> AsyncIterator[LlmEvent]:
+    """Stream one turn: content deltas only, a handoff ends the turn (D-LLM-3), LlmDone always last."""
+    start = clock()
+    ttft_ms: int | None = None
+    spoken = ""
+    reasoning_chars = 0
+    in_tokens = out_tokens = 0
+    got_usage = length_cut = False
+    current: AIMessageChunk | None = None  # the model message being assembled, to read its tool calls
+    handoff: HandoffRequested | None = None
+
+    async for chunk, _meta in graph.astream({"messages": messages}, stream_mode="messages"):
+        if isinstance(chunk, ToolMessage):
+            if handoff := _transfer(current):
+                break
+            continue
+        if not isinstance(chunk, AIMessageChunk):
+            continue
+        if current is not None and chunk.id != current.id and (handoff := _transfer(current)):
+            break
+        current = chunk if current is None or chunk.id != current.id else current + chunk
+        reasoning_chars += len(str(chunk.additional_kwargs.get("reasoning_content") or ""))
+        length_cut = length_cut or chunk.response_metadata.get("finish_reason") == "length"
+        if chunk.usage_metadata:
+            got_usage = True
+            in_tokens += chunk.usage_metadata["input_tokens"]
+            out_tokens += chunk.usage_metadata["output_tokens"]
+        text = str(chunk.content or "")
+        if not spoken:
+            text = text.lstrip()
+        if text:
+            if ttft_ms is None:
+                ttft_ms = int((clock() - start) * MS)
+            spoken += text
+            yield ContentDelta(text)
+    handoff = handoff or _transfer(current)
+    if handoff:
+        yield handoff
+
+    estimated = not got_usage
+    if not got_usage:
+        out_tokens = count_tokens(spoken)
+    reasoning = max(out_tokens - count_tokens(spoken), 0) if reasoning_chars else 0
+    estimated = estimated or reasoning > 0
+    yield LlmDone(
+        units=Units(input_tokens=in_tokens, output_tokens=out_tokens, reasoning_tokens=reasoning),
+        ttft_ms=ttft_ms,
+        total_ms=int((clock() - start) * MS),
+        estimated=estimated,
+        empty_due_to_length=length_cut and not spoken,
+    )
