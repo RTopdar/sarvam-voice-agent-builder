@@ -1,9 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Alert, Box, Button, Link, Paper, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Link, TextField } from "@mui/material";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link as RouterLink, useNavigate } from "react-router";
 import { z } from "zod";
+import { AuthShell } from "./AuthShell";
 import { applyServerError } from "../../lib/apiError";
 import { useRegisterMutation } from "./authApi";
 import { useSignIn } from "./useSignIn";
@@ -42,9 +43,8 @@ export function SignupPage() {
   };
 
   return (
-    <Box sx={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
-      <Paper component="form" onSubmit={handleSubmit(onSubmit)} noValidate sx={{ p: 4, width: 360, display: "grid", gap: 2 }}>
-        <Typography variant="h5" component="h1">Create an account</Typography>
+    <AuthShell title="Create an account">
+      <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate sx={{ display: "grid", gap: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField label="Email" type="email" autoComplete="username" {...register("email")}
           error={!!errors.email} helperText={errors.email?.message} />
@@ -54,9 +54,9 @@ export function SignupPage() {
           error={!!errors.password} helperText={errors.password?.message} />
         <TextField label="Confirm password" type="password" autoComplete="new-password" {...register("confirm")}
           error={!!errors.confirm} helperText={errors.confirm?.message} />
-        <Button type="submit" variant="contained" disabled={formState.isSubmitting}>Create account</Button>
+        <Button type="submit" variant="contained" size="large" fullWidth disabled={formState.isSubmitting}>Create account</Button>
         <Link component={RouterLink} to="/login" variant="body2">Already have an account? Sign in</Link>
-      </Paper>
-    </Box>
+      </Box>
+    </AuthShell>
   );
 }

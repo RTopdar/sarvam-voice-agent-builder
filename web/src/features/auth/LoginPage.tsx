@@ -1,9 +1,10 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Alert, Box, Button, Link, Paper, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Link, TextField } from "@mui/material";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router";
 import { z } from "zod";
+import { AuthShell } from "./AuthShell";
 import { useSignIn } from "./useSignIn";
 
 const schema = z.object({
@@ -31,17 +32,16 @@ export function LoginPage() {
   };
 
   return (
-    <Box sx={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
-      <Paper component="form" onSubmit={handleSubmit(onSubmit)} noValidate sx={{ p: 4, width: 360, display: "grid", gap: 2 }}>
-        <Typography variant="h5" component="h1">Sign in</Typography>
+    <AuthShell title="Sign in">
+      <Box component="form" onSubmit={handleSubmit(onSubmit)} noValidate sx={{ display: "grid", gap: 4 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <TextField label="Email" type="email" autoComplete="username" {...register("email")}
           error={!!formState.errors.email} helperText={formState.errors.email?.message} />
         <TextField label="Password" type="password" autoComplete="current-password" {...register("password")}
           error={!!formState.errors.password} helperText={formState.errors.password?.message} />
-        <Button type="submit" variant="contained" disabled={formState.isSubmitting}>Sign in</Button>
+        <Button type="submit" variant="contained" size="large" fullWidth disabled={formState.isSubmitting}>Sign in</Button>
         <Link component={RouterLink} to="/signup" variant="body2">Create an account</Link>
-      </Paper>
-    </Box>
+      </Box>
+    </AuthShell>
   );
 }
