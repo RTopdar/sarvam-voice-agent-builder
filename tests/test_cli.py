@@ -27,7 +27,41 @@ async def test_create_admin_promotes_existing_user(session: AsyncSession) -> Non
     assert stored is not None
     assert stored.id == user.id
     assert stored.is_superuser
+    assert verify_password("old-password-1", stored.hashed_password)
+
+
+async def test_create_admin_promote_keeps_existing_password(session: AsyncSession) -> None:
+    session.add(User(email="ada@example.com", hashed_password=hash_password("old-password-1")))
+    await session.commit()
+
+    await create_admin(session, "ada@example.com", PASSWORD)
+
+    stored = await users.get_by_email(session, "ada@example.com")
+    assert stored is not None
+    assert verify_password("old-password-1", stored.hashed_password)
+    assert not verify_password(PASSWORD, stored.hashed_password)
+
+
+async def test_create_admin_reset_password_flag_changes_password(session: AsyncSession) -> None:
+    session.add(User(email="ada@example.com", hashed_password=hash_password("old-password-1")))
+    await session.commit()
+
+    await create_admin(session, "ada@example.com", PASSWORD, reset_password=True)
+
+    stored = await users.get_by_email(session, "ada@example.com")
+    assert stored is not None
     assert verify_password(PASSWORD, stored.hashed_password)
+
+
+async def test_create_admin_reactivates_inactive_user(session: AsyncSession) -> None:
+    session.add(User(email="ada@example.com", hashed_password=hash_password("old-password-1"), is_active=False))
+    await session.commit()
+
+    await create_admin(session, "ada@example.com", PASSWORD)
+
+    stored = await users.get_by_email(session, "ada@example.com")
+    assert stored is not None
+    assert stored.is_active
 
 
 def test_user_update_preferred_language() -> None:

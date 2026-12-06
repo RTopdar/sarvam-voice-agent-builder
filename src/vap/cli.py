@@ -14,26 +14,32 @@ from vap.schemas.user import UserCreate
 log = structlog.get_logger()
 
 
-async def create_admin(session: AsyncSession, email: str, password: str) -> User:
-    """Create a superuser, or promote and re-password an existing user with that email."""
+async def create_admin(
+    session: AsyncSession, email: str, password: str, *, reset_password: bool = False
+) -> User:
+    """Create a superuser, or promote and reactivate an existing user with that email.
+
+    An existing user keeps their password unless `reset_password` is set.
+    """
     payload = UserCreate(email=email, password=password)
     user = await users.get_by_email(session, payload.email)
     if user is None:
         user = User(email=payload.email, hashed_password=hash_password(payload.password))
-    else:
+    elif reset_password:
         user.hashed_password = hash_password(payload.password)
     user.is_superuser = True
+    user.is_active = True
     session.add(user)
     await session.commit()
-    log.info("admin_ready", user_id=str(user.id), email=user.email)
+    log.info("admin_ready", user_id=str(user.id), email=user.email, password_reset=reset_password)
     return user
 
 
-async def _run_create_admin(email: str, password: str) -> None:
+async def _run_create_admin(email: str, password: str, *, reset_password: bool) -> None:
     engine = make_engine(get_settings().database_url)
     try:
         async with make_session_factory(engine)() as session:
-            await create_admin(session, email, password)
+            await create_admin(session, email, password, reset_password=reset_password)
     finally:
         await engine.dispose()
 
@@ -44,8 +50,11 @@ def main(argv: list[str] | None = None) -> None:
     admin = commands.add_parser("create-admin", help="create or promote an admin user")
     admin.add_argument("--email", required=True)
     admin.add_argument("--password", required=True)
+    admin.add_argument(
+        "--reset-password", action="store_true", help="also replace the password of an existing user"
+    )
     args = parser.parse_args(argv)
-    asyncio.run(_run_create_admin(args.email, args.password))
+    asyncio.run(_run_create_admin(args.email, args.password, reset_password=args.reset_password))
 
 
 if __name__ == "__main__":
