@@ -15,7 +15,7 @@ _NOT_FOUND = {
 }
 
 
-def _http_error(exc: Exception) -> HTTPException:
+def _http_error(exc: Exception) -> HTTPException:  # noqa: PLR0911
     if type(exc) in _NOT_FOUND:
         return HTTPException(status.HTTP_404_NOT_FOUND, _NOT_FOUND[type(exc)])
     if isinstance(exc, service.TemplateKindMismatch):
@@ -24,7 +24,9 @@ def _http_error(exc: Exception) -> HTTPException:
         return HTTPException(status.HTTP_409_CONFLICT, "Agent slug already exists in this app")
     if isinstance(exc, service.InvalidOrchestratorTarget):
         return HTTPException(status.HTTP_409_CONFLICT, "Target must be an active agent of this app")
-    return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    if isinstance(exc, service.OrchestratorConflict):
+        return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    raise exc
 
 
 _HANDLED = (

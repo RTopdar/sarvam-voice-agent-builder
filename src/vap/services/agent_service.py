@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vap.models.agent import Agent
+from vap.models.app import App
 from vap.models.enums import TemplateKind
 from vap.repositories import agents as repo
 from vap.repositories import apps as app_repo
@@ -57,23 +58,26 @@ async def get_agent(session: AsyncSession, agent_id: UUID) -> Agent:
 
 
 async def create_agent(session: AsyncSession, app_id: UUID, data: AgentCreate) -> Agent:
-    app = await _require_app(session, app_id)
+    app = await _require_app(session, app_id, lock=data.is_orchestrator)
+    instructions_id = data.instructions_template_id
+    instructions_body = await _template_body(session, instructions_id, TemplateKind.instructions)
+    tone_body = await _template_body(session, data.tone_template_id, TemplateKind.tone)
     if data.is_orchestrator and await repo.active_orchestrator(session, app_id):
         raise OrchestratorConflict("App already has an orchestrator")
+    if await repo.slug_exists(session, app_id, data.slug):
+        raise AgentSlugTaken
     fields = data.model_dump(exclude={"instructions_template_id", "tone_template_id"})
-    fields["instructions"] = fields["instructions"] or await _template_body(
-        session, data.instructions_template_id, TemplateKind.instructions
-    )
-    fields["tone"] = fields["tone"] or await _template_body(
-        session, data.tone_template_id, TemplateKind.tone
-    )
-    agent = Agent(**fields, app_id=app_id, source_template_id=data.instructions_template_id)
+    copied = not fields["instructions"] and instructions_body is not None
+    fields["instructions"] = fields["instructions"] or instructions_body or ""
+    fields["tone"] = fields["tone"] or tone_body or ""
+    source_id = instructions_id if copied else None
+    agent = Agent(**fields, app_id=app_id, source_template_id=source_id)
     session.add(agent)
     try:
         await session.flush()
     except IntegrityError as exc:
         await session.rollback()
-        raise AgentSlugTaken from exc
+        raise _classify(exc) from exc
     if agent.is_orchestrator:
         app.orchestrator_agent_id = agent.id
         session.add(app)
@@ -97,6 +101,9 @@ async def update_agent(session: AsyncSession, agent_id: UUID, data: AgentUpdate)
 
 async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
     agent = await get_agent(session, agent_id)
+    if agent.is_orchestrator:
+        await repo.lock_app(session, agent.app_id)
+        await session.refresh(agent)
     if agent.is_active and agent.is_orchestrator:
         raise OrchestratorConflict("Set another orchestrator first")
     agent.is_active = False
@@ -106,32 +113,48 @@ async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
 
 
 async def switch_orchestrator(session: AsyncSession, app_id: UUID, agent_id: UUID) -> Agent:
-    app = await _require_app(session, app_id)
+    app = await _require_app(session, app_id, lock=True)
     target = await get_agent(session, agent_id)
     if target.app_id != app_id or not target.is_active:
         raise InvalidOrchestratorTarget
     current = await repo.active_orchestrator(session, app_id)
+    if current is not None and current.id == target.id and app.orchestrator_agent_id == target.id:
+        return target
     if current is not None and current.id != target.id:
         current.is_orchestrator = False
         session.add(current)
+        await session.flush()  # clear the old flag first so the partial unique index is never violated
     target.is_orchestrator = True
     app.orchestrator_agent_id = target.id
     session.add_all([target, app])
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise _classify(exc) from exc
     log.info("app.orchestrator_switched", app_id=str(app_id), agent_id=str(agent_id))
     return target
 
 
-async def _require_app(session: AsyncSession, app_id: UUID):  # noqa: ANN202
-    app = await app_repo.get_app(session, app_id)
+async def _require_app(session: AsyncSession, app_id: UUID, lock: bool = False) -> App:
+    app = await (repo.lock_app if lock else app_repo.get_app)(session, app_id)
     if app is None:
         raise AppNotFound
     return app
 
 
-async def _template_body(session: AsyncSession, template_id: UUID | None, kind: TemplateKind) -> str:
+def _classify(exc: IntegrityError) -> Exception:
+    message = str(exc.orig)
+    if "slug" in message:
+        return AgentSlugTaken()
+    if "uq_agent_one_active_orchestrator" in message or "agent.app_id" in message:
+        return OrchestratorConflict("App already has an orchestrator")
+    raise exc
+
+
+async def _template_body(session: AsyncSession, template_id: UUID | None, kind: TemplateKind) -> str | None:
     if template_id is None:
-        return ""
+        return None
     template = await template_repo.get_by_id(session, template_id)
     if template is None:
         raise TemplateNotFound

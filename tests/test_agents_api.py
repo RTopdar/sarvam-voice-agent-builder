@@ -1,7 +1,9 @@
-from uuid import UUID
-
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from vap.models.agent import Agent
 
 ADMIN = "/api/v1/admin"
 UNKNOWN = "00000000-0000-7000-8000-000000000000"
@@ -32,14 +34,23 @@ async def test_create_orchestrator_sets_app_pointer(client: AsyncClient, admin_h
 
 async def test_second_orchestrator_409(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
     await _create(client, admin_headers, app_id, is_orchestrator=True)
+    first = (await client.get(f"{ADMIN}/apps/{app_id}/agents", headers=admin_headers)).json()[0]
     r = await _create(client, admin_headers, app_id, "second", is_orchestrator=True)
     assert r.status_code == 409
+    agents = (await client.get(f"{ADMIN}/apps/{app_id}/agents", headers=admin_headers)).json()
+    assert [a["id"] for a in agents if a["is_orchestrator"]] == [first["id"]]
+    app = (await client.get(f"{ADMIN}/apps/{app_id}", headers=admin_headers)).json()
+    assert app["orchestrator_agent_id"] == first["id"]
 
 
 async def test_delete_orchestrator_409(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
     agent = (await _create(client, admin_headers, app_id, is_orchestrator=True)).json()
     other = (await _create(client, admin_headers, app_id, "other")).json()
     assert (await client.delete(f"{ADMIN}/agents/{agent['id']}", headers=admin_headers)).status_code == 409
+    kept = (await client.get(f"{ADMIN}/agents/{agent['id']}", headers=admin_headers)).json()
+    assert (kept["is_active"], kept["is_orchestrator"]) == (True, True)
+    app = (await client.get(f"{ADMIN}/apps/{app_id}", headers=admin_headers)).json()
+    assert app["orchestrator_agent_id"] == agent["id"]
     assert (await client.delete(f"{ADMIN}/agents/{other['id']}", headers=admin_headers)).status_code == 204
     listed = await client.get(f"{ADMIN}/apps/{app_id}/agents", headers=admin_headers)
     assert [a["slug"] for a in listed.json()] == ["helper"]
@@ -78,6 +89,7 @@ async def test_explicit_instructions_win_over_template(
     tid = await _template(client, admin_headers, "instructions", "From template.", "t1")
     agent = (await _create(client, admin_headers, app_id, instructions="Mine.", instructions_template_id=tid)).json()
     assert agent["instructions"] == "Mine."
+    assert agent["source_template_id"] is None
 
 
 async def test_template_kind_mismatch_rejected(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
@@ -172,4 +184,72 @@ async def test_non_admin_403_on_agents_routes(client: AsyncClient, user_headers:
     ]:
         r = await client.request(method, ADMIN + path, json={}, headers=user_headers)
         assert r.status_code == 403, (method, path)
-    assert UUID(UNKNOWN)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("instructions", "New."),
+        ("tone", "Formal."),
+        ("model_name", "other-model"),
+        ("model_params", {"temperature": 0.2}),
+        ("languages", ["hi-IN"]),
+        ("voice", {"model": "bulbul:v4-flash", "speaker": "other"}),
+    ],
+)
+async def test_version_bumps_for_each_versioned_field(
+    client: AsyncClient, admin_headers: dict, app_id: str, field: str, value: object
+) -> None:
+    agent = (await _create(client, admin_headers, app_id)).json()
+    r = await client.patch(f"{ADMIN}/agents/{agent['id']}", json={field: value}, headers=admin_headers)
+    assert r.json()["version"] == 2
+
+
+async def test_patch_identical_nested_model_params_does_not_bump(
+    client: AsyncClient, admin_headers: dict, app_id: str
+) -> None:
+    params = {"a": {"b": [1, 2], "c": {"d": 1}}}
+    agent = (await _create(client, admin_headers, app_id, model_params=params)).json()
+    r = await client.patch(f"{ADMIN}/agents/{agent['id']}", json={"model_params": params}, headers=admin_headers)
+    assert r.json()["version"] == 1
+
+
+async def test_switch_to_current_orchestrator_is_noop(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    agent = (await _create(client, admin_headers, app_id, is_orchestrator=True)).json()
+    r = await client.post(f"{ADMIN}/apps/{app_id}/orchestrator", json={"agent_id": agent["id"]}, headers=admin_headers)
+    assert r.status_code == 200
+    app = (await client.get(f"{ADMIN}/apps/{app_id}", headers=admin_headers)).json()
+    assert (app["orchestrator_agent_id"], app["ready"]) == (agent["id"], True)
+
+
+async def test_switch_leaves_exactly_one_active_orchestrator(
+    client: AsyncClient, admin_headers: dict, app_id: str
+) -> None:
+    await _create(client, admin_headers, app_id, is_orchestrator=True)
+    new = (await _create(client, admin_headers, app_id, "new-one")).json()
+    await client.post(f"{ADMIN}/apps/{app_id}/orchestrator", json={"agent_id": new["id"]}, headers=admin_headers)
+    agents = (await client.get(f"{ADMIN}/apps/{app_id}/agents", headers=admin_headers)).json()
+    assert [a["id"] for a in agents if a["is_orchestrator"] and a["is_active"]] == [new["id"]]
+
+
+async def test_partial_unique_index_blocks_second_active_orchestrator(
+    client: AsyncClient, admin_headers: dict, app_id: str, session: AsyncSession
+) -> None:
+    from uuid import UUID
+
+    for slug in ("one-agent", "two-agent"):
+        session.add(Agent(app_id=UUID(app_id), name=slug, slug=slug, description="", instructions="x", is_orchestrator=True))
+    with pytest.raises(IntegrityError):
+        await session.commit()
+
+
+async def test_unknown_template_id_with_explicit_instructions_404(
+    client: AsyncClient, admin_headers: dict, app_id: str
+) -> None:
+    r = await _create(client, admin_headers, app_id, instructions="Mine.", instructions_template_id=UNKNOWN)
+    assert r.status_code == 404
+
+
+async def test_agents_routes_401_without_token(client: AsyncClient) -> None:
+    assert (await client.get(f"{ADMIN}/apps/{UNKNOWN}/agents")).status_code == 401
+    assert (await client.delete(f"{ADMIN}/agents/{UNKNOWN}")).status_code == 401

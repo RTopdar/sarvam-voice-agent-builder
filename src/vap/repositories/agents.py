@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
 from vap.models.agent import Agent
+from vap.models.app import App
 
 
 async def get_agent(session: AsyncSession, agent_id: UUID) -> Agent | None:
@@ -24,3 +25,13 @@ async def active_orchestrator(session: AsyncSession, app_id: UUID) -> Agent | No
         col(Agent.is_active).is_(True),
     )
     return (await session.execute(query)).scalars().first()
+
+
+async def lock_app(session: AsyncSession, app_id: UUID) -> App | None:
+    query = select(App).where(App.id == app_id).with_for_update()
+    return (await session.execute(query)).scalar_one_or_none()
+
+
+async def slug_exists(session: AsyncSession, app_id: UUID, slug: str) -> bool:
+    query = select(col(Agent.id)).where(Agent.app_id == app_id, Agent.slug == slug)
+    return (await session.execute(query)).first() is not None

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import Column, ForeignKey, UniqueConstraint, Uuid
+from sqlalchemy import Column, ForeignKey, Index, UniqueConstraint, Uuid, text
 from sqlalchemy.types import JSON
 from sqlmodel import Field, SQLModel
 
@@ -20,7 +20,16 @@ class PromptTemplate(IdTimestamps, table=True):
 
 class Agent(IdTimestamps, table=True):
     __tablename__ = "agent"  # type: ignore
-    __table_args__ = (UniqueConstraint("app_id", "slug"),)
+    __table_args__ = (
+        UniqueConstraint("app_id", "slug"),
+        Index(
+            "uq_agent_one_active_orchestrator",
+            "app_id",
+            unique=True,
+            postgresql_where=text("is_orchestrator AND is_active"),
+            sqlite_where=text("is_orchestrator AND is_active"),
+        ),
+    )
 
     app_id: UUID = Field(foreign_key="app.id", index=True)
     name: str
