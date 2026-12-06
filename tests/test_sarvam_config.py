@@ -22,6 +22,7 @@ class FakeCatalog:
 
 CATALOG = [
     ModelInfo(id="think", reasoning={"efforts": ["low", "high"]}),  # type: ignore[arg-type]
+    ModelInfo(id="think-medium", reasoning={"efforts": ["medium"]}),  # type: ignore[arg-type]
     ModelInfo(id="plain"),
 ]
 
@@ -52,12 +53,12 @@ def test_unknown_model_param_key_422() -> None:
 
 
 def test_voice_v4_speaker_with_v3_model_422() -> None:
-    with pytest.raises(ValidationError, match=r"bulbul:v3.*simran_en_customer"):
+    with pytest.raises(ValidationError, match="is not valid for model"):
         VoiceConfig(model="bulbul:v3", speaker="simran_en_customer")
 
 
 def test_voice_v3_speaker_with_v4_model_422() -> None:
-    with pytest.raises(ValidationError, match="bulbul:v4-flash"):
+    with pytest.raises(ValidationError, match="is not valid for model"):
         VoiceConfig(model="bulbul:v4-flash", speaker="shubh")
 
 
@@ -95,22 +96,105 @@ async def test_agent_stored_model_params_excludes_none(client: AsyncClient, admi
     assert r.json()["voice"] == {"model": "bulbul:v4-flash", "speaker": "simran_en_customer"}
 
 
-async def test_reasoning_effort_validated_against_catalog(
+@pytest.fixture
+def fake_catalog(client: AsyncClient) -> None:
+    client._transport.app.state.model_catalog = FakeCatalog(CATALOG)  # type: ignore[attr-defined]
+
+
+async def _patch(client: AsyncClient, headers: dict, agent_id: str, **body: object):  # noqa: ANN202
+    return await client.patch(f"{ADMIN}/agents/{agent_id}", json=body, headers=headers)
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_create_effort_allowed(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    r = await _post(client, admin_headers, app_id, model_name="think", model_params={"reasoning_effort": "low"})
+    assert r.status_code == 201
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_create_effort_not_in_allowed_422(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    r = await _post(client, admin_headers, app_id, model_name="think", model_params={"reasoning_effort": "max"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "reasoning_effort must be one of: low, high"
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_create_effort_on_non_reasoning_model_422(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    r = await _post(client, admin_headers, app_id, model_name="plain", model_params={"reasoning_effort": "low"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Model plain does not support reasoning_effort"
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_create_effort_on_unknown_model_allowed(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    r = await _post(client, admin_headers, app_id, model_name="mystery", model_params={"reasoning_effort": "low"})
+    assert r.status_code == 201
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_patch_model_params_only_checks_stored_model(
     client: AsyncClient, admin_headers: dict, app_id: str
 ) -> None:
-    client._transport.app.state.model_catalog = FakeCatalog(CATALOG)  # type: ignore[attr-defined]
-    ok = await _post(client, admin_headers, app_id, model_name="think", model_params={"reasoning_effort": "low"})
-    assert ok.status_code == 201
-    bad = await _post(client, admin_headers, app_id, slug="bb", model_name="think", model_params={"reasoning_effort": "max"})
-    assert bad.status_code == 422
-    assert "low" in bad.json()["detail"]
-    none = await _post(client, admin_headers, app_id, slug="cc", model_name="plain", model_params={"reasoning_effort": "low"})
-    assert none.status_code == 422
-    unknown = await _post(client, admin_headers, app_id, slug="dd", model_name="mystery", model_params={"reasoning_effort": "low"})
-    assert unknown.status_code == 201
-    r = await client.patch(
-        f"{ADMIN}/agents/{ok.json()['id']}", json={"model_name": "plain"}, headers=admin_headers
-    )
+    agent = (await _post(client, admin_headers, app_id, model_name="plain")).json()
+    r = await _patch(client, admin_headers, agent["id"], model_params={"reasoning_effort": "low"})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Model plain does not support reasoning_effort"
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_patch_model_params_dropping_effort_ok(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    agent = (await _post(client, admin_headers, app_id, model_name="think", model_params={"reasoning_effort": "low"})).json()
+    r = await _patch(client, admin_headers, agent["id"], model_params={})
+    assert r.status_code == 200
+    assert r.json()["model_params"] == {}
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_patch_model_name_to_non_reasoning_model_422(
+    client: AsyncClient, admin_headers: dict, app_id: str
+) -> None:
+    agent = (await _post(client, admin_headers, app_id, model_name="think", model_params={"reasoning_effort": "low"})).json()
+    r = await _patch(client, admin_headers, agent["id"], model_name="plain")
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Model plain does not support reasoning_effort"
+
+
+@pytest.mark.usefixtures("fake_catalog")
+async def test_patch_model_name_to_model_excluding_effort_422(
+    client: AsyncClient, admin_headers: dict, app_id: str
+) -> None:
+    agent = (await _post(client, admin_headers, app_id, model_name="think", model_params={"reasoning_effort": "low"})).json()
+    r = await _patch(client, admin_headers, agent["id"], model_name="think-medium")
+    assert r.status_code == 422
+    assert r.json()["detail"] == "reasoning_effort must be one of: medium"
+
+
+V3_VOICE = {"model": "bulbul:v3", "speaker": "shubh"}
+
+
+async def test_patch_voice_full_replacement_ok(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    agent = (await _post(client, admin_headers, app_id)).json()
+    voice = {"model": "bulbul:v4-flash", "speaker": "other_en_voice", "pitch": 0.1}
+    r = await _patch(client, admin_headers, agent["id"], voice=voice)
+    assert r.status_code == 200
+    assert r.json()["voice"] == voice
+
+
+async def test_patch_voice_partial_dict_422(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    agent = (await _post(client, admin_headers, app_id)).json()
+    assert (await _patch(client, admin_headers, agent["id"], voice={"pitch": 0.1})).status_code == 422
+
+
+async def test_patch_voice_v4_to_v3_full_ok(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    agent = (await _post(client, admin_headers, app_id)).json()
+    r = await _patch(client, admin_headers, agent["id"], voice=V3_VOICE)
+    assert r.status_code == 200
+    assert r.json()["voice"] == V3_VOICE
+
+
+async def test_patch_voice_v3_with_pitch_422(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
+    agent = (await _post(client, admin_headers, app_id)).json()
+    r = await _patch(client, admin_headers, agent["id"], voice={**V3_VOICE, "pitch": 0.1})
     assert r.status_code == 422
 
 
@@ -119,3 +203,39 @@ async def test_reasoning_effort_skipped_when_catalog_down(
 ) -> None:
     r = await _post(client, admin_headers, app_id, model_params={"reasoning_effort": "anything"})
     assert r.status_code == 201
+
+
+@pytest.mark.parametrize("params", [{"max_tokens": 1}, {"max_tokens": 131072}])
+def test_max_tokens_bounds_accepted(params: dict) -> None:
+    ModelParams(**params)
+
+
+@pytest.mark.parametrize("value", ["100", True])
+def test_max_tokens_wrong_type_rejected(value: object) -> None:
+    with pytest.raises(ValidationError):
+        ModelParams(max_tokens=value)  # type: ignore[arg-type]
+
+
+V4 = {"model": "bulbul:v4-flash", "speaker": "simran_en_customer"}
+
+
+@pytest.mark.parametrize("extra", [{"pitch": 0.5}, {"pitch": -0.5}, {"loudness": 0.1}, {"loudness": 2.5}])
+def test_v4_bounds_accepted(extra: dict) -> None:
+    VoiceConfig(**V4, **extra)
+
+
+@pytest.mark.parametrize("extra", [{"pitch": 0.6}, {"pitch": -0.6}, {"loudness": 0.05}, {"loudness": 2.6}])
+def test_v4_bounds_rejected(extra: dict) -> None:
+    with pytest.raises(ValidationError):
+        VoiceConfig(**V4, **extra)
+
+
+def test_loudness_rejected_on_v3() -> None:
+    with pytest.raises(ValidationError, match="loudness"):
+        VoiceConfig(model="bulbul:v3", speaker="shubh", loudness=1.0)
+
+
+@pytest.mark.parametrize("speaker", ["Simran_en_customer", "simran_en1_customer", "simran_engli_customer"])
+def test_v4_speaker_regex_rejects(speaker: str) -> None:
+    with pytest.raises(ValidationError, match="is not valid for model"):
+        VoiceConfig(model="bulbul:v4-flash", speaker=speaker)
