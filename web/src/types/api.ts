@@ -132,3 +132,24 @@ export interface PromptPreview {
   encoding: "o200k_base";
   estimate: true;
 }
+
+export type PlanTier = "pay_as_you_go" | "pro" | "growth" | "business";
+export interface Price {
+  id: string;
+  model_id: string;
+  unit: PriceUnit;
+  plan_tier: PlanTier;
+  inr_per_unit: string;
+  effective_from: string;
+  effective_to: string | null;
+  source_note: string;
+}
+export type PriceCreate = Omit<Price, "id" | "effective_to"> & { effective_to?: string | null };
+export type PriceUpdate = Partial<Pick<Price, "inr_per_unit" | "effective_to" | "source_note">>;
+
+export interface LatencyPoint {
+  day: string;
+  ttft_p50: number | null;
+  ttft_p95: number | null;
+  n: number;
+}

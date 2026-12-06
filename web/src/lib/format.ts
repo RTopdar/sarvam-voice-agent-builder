@@ -1,8 +1,58 @@
-/** Price per token (decimal string, INR) -> "₹x" per 1M tokens, up to 2 decimals, trimmed. */
+import type { PriceUnit } from "../types/api";
+
+/** Human unit per stored per-unit price: tokens -> per 1M, STT seconds -> per minute, TTS chars -> per 1,000. */
+export const UNIT_INFO: Record<PriceUnit, { factor: bigint; label: string }> = {
+  token_in: { factor: 1_000_000n, label: "₹ / 1M tokens" },
+  token_cached: { factor: 1_000_000n, label: "₹ / 1M tokens" },
+  token_out: { factor: 1_000_000n, label: "₹ / 1M tokens" },
+  stt_second: { factor: 60n, label: "₹ / min" },
+  tts_char: { factor: 1_000n, label: "₹ / 1,000 chars" },
+};
+export const PER_UNIT_SCALE = 8; // inr_per_unit is Numeric(18, 8)
+
+const DECIMAL_RE = /^\d+(\.\d+)?$/; // user input only
+export const isDecimal = (s: string) => DECIMAL_RE.test(s.trim());
+
+const pow10 = (k: number) => 10n ** BigInt(k);
+// Decimal strings are handled as BigInt digits plus a scale so nothing passes through floats.
+// The API may serialise small decimals in exponent form (e.g. "2.5E-7"), so that is accepted too.
+function parse(s: string): { n: bigint; scale: number } {
+  const [mantissa = "0", exp = "0"] = s.trim().toLowerCase().split("e");
+  const [i = "0", f = ""] = mantissa.split(".");
+  const e = Number(exp);
+  const scale = f.length - e;
+  return scale >= 0 ? { n: BigInt(i + f), scale } : { n: BigInt(i + f) * pow10(-scale), scale: 0 };
+}
+function show(n: bigint, scale: number): string {
+  const d = n.toString().padStart(scale + 1, "0");
+  const out = scale ? `${d.slice(0, -scale)}.${d.slice(-scale)}` : d;
+  return out.includes(".") ? out.replace(/\.?0+$/, "") : out;
+}
+/** Divide, rounding half up. */
+const divRound = (a: bigint, b: bigint) => (2n * a + b) / (2n * b);
+
+/** Stored per-unit decimal string -> exact human-unit decimal string (e.g. "0.00000025" -> "0.25"). */
+export function toHuman(perUnit: string, unit: PriceUnit): string {
+  const { n, scale } = parse(perUnit);
+  return show(n * UNIT_INFO[unit].factor, scale);
+}
+
+/** Human-unit decimal string -> per-unit decimal string at the stored scale (e.g. "0.25" -> "0.00000025"). */
+export function toPerUnit(human: string, unit: PriceUnit): string {
+  const { n, scale } = parse(human);
+  const q = divRound(n * pow10(PER_UNIT_SCALE), pow10(scale) * UNIT_INFO[unit].factor);
+  return show(q, PER_UNIT_SCALE);
+}
+
+/** "₹x" with up to 2 decimals trimmed; "<₹0.01" for a tiny non-zero value. */
+export function formatInr(decimal: string): string {
+  const { n, scale } = parse(decimal);
+  const cents = scale <= 2 ? n * pow10(2 - scale) : divRound(n, pow10(scale - 2));
+  if (n > 0n && cents === 0n) return "<₹0.01";
+  return `₹${show(cents, 2)}`;
+}
+
+/** Price per token (decimal string, INR) -> "₹x" per 1M tokens. */
 export function perMillion(perToken: string | undefined): string {
-  if (perToken === undefined) return "-";
-  // shortcut: Number is fine for display (<= 2 decimals); never summed, upgrade to a decimal lib if totals are added.
-  const n = Number(perToken) * 1_000_000;
-  if (n > 0 && n < 0.005) return "<₹0.01";
-  return `₹${n.toFixed(2).replace(/\.?0+$/, "")}`;
+  return perToken === undefined ? "-" : formatInr(toHuman(perToken, "token_in"));
 }

@@ -22,7 +22,7 @@ export function ModelPicker({ value, onChange }: Props) {
 
   // A saved model stays selectable even when the catalog no longer lists it (or is down).
   const catalog = models.data ?? [];
-  const rows = !value || catalog.some((m) => m.id === value) ? catalog : [placeholder(value), ...catalog];
+  const rows = !value || models.isLoading || catalog.some((m) => m.id === value) ? catalog : [placeholder(value), ...catalog];
 
   return (
     <>
