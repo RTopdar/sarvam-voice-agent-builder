@@ -165,3 +165,9 @@ async def test_build_preview_times_out_to_503(
     body = {"app_id": str(app.id), "instructions": "Help.", "tone": "Warm."}
     res = await client.post(URL, json=body, headers=admin_headers)
     assert res.status_code == 503
+
+
+def test_platform_rules_require_digit_readback() -> None:
+    low = PLATFORM_RULES.lower()
+    assert "read the digits back" in low
+    assert "confirm" in low
