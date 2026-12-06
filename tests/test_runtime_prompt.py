@@ -142,3 +142,24 @@ def test_roster_lists_all_active_departments_including_new_agent() -> None:
 
 def test_roster_only_for_orchestrator() -> None:
     assert "billing" not in build_system_prompt(APP, AGENT, ALICE, None, roster=[AGENT]).text
+
+
+def test_clean_keeps_zwj_and_strips_bidi_override() -> None:
+    from vap.services.runtime_prompt import _clean
+
+    assert _clean("র‍্যাব", 50) == "র‍্যাব"
+    assert _clean("ab‮cd\x00e", 50) == "abcde"
+
+
+def test_clean_never_cuts_inside_a_conjunct() -> None:
+    import unicodedata
+
+    from vap.services.runtime_prompt import _clean
+
+    text = "विद्यालय में कक्षा क्षत्रिय"
+    for limit in range(1, len(text)):
+        out = _clean(text, limit)
+        assert not out or unicodedata.combining(out[-1]) != 9
+        assert not out or out[-1] not in "‌‍"
+        nxt = text[len(out) : len(out) + 1]
+        assert not nxt or not unicodedata.category(nxt).startswith("M")

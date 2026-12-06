@@ -1,5 +1,5 @@
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
@@ -11,8 +11,16 @@ from vap.core.config import Settings, get_settings
 from vap.models import Agent, AgentRun, App, Conversation, ToolCall, User
 from vap.models.enums import Channel, TurnKind
 from vap.repositories import agents as agents_repo
-from vap.runtime.handoff import allowed_targets, make_transfer_tool, tools_for_turn
-from vap.runtime.tools import ToolCtx, guard_tool, limit_middleware
+from vap.runtime.handoff import (
+    HANDOFF_CAP_MESSAGE,
+    HANDOFF_OK,
+    HANDOFF_REPEAT_MESSAGE,
+    allowed_targets,
+    handoff_allowed,
+    make_transfer_tool,
+    tools_for_turn,
+)
+from vap.runtime.tools import CAP_MESSAGE, ToolCtx, guard_tool, limit_middleware
 
 Factory = async_sessionmaker[AsyncSession]
 
@@ -207,3 +215,103 @@ def test_settings_defaults() -> None:
     s = Settings(database_url="sqlite+aiosqlite:///:memory:", jwt_secret="x" * 40)  # type: ignore[arg-type]
     assert (s.max_tool_calls_per_turn, s.max_tool_calls_per_conversation) == (5, 20)
     assert (s.max_model_calls_per_turn, s.max_handoffs_per_conversation, s.tool_loop_repeat_limit) == (4, 6, 2)
+
+
+async def test_concurrent_identical_side_effecting_calls_run_once(world: World) -> None:
+    import asyncio
+
+    runs = 0
+
+    async def slow(q: str) -> str:
+        nonlocal runs
+        runs += 1
+        await asyncio.sleep(0.05)
+        return "done"
+
+    tool = guard_tool(
+        StructuredTool.from_function(coroutine=slow, name="pay", description="d"), world.ctx(), side_effecting=True
+    )
+    outs = await asyncio.gather(_call(tool, q="x"), _call(tool, q="x"))
+    assert runs == 1
+    assert "done" in outs
+
+
+async def test_pre_claimed_key_is_a_cache_hit_not_an_error(world: World) -> None:
+    from vap.runtime.tools import IN_PROGRESS_MESSAGE, _canonical, _digest
+
+    fake = Counting()
+    key = _digest(str(world.conv.id), "conv", "lookup", _canonical({"q": "x", "request_id": ""}), "")
+    async with world.factory() as s:
+        s.add(
+            ToolCall(
+                conversation_id=world.conv.id, run_id=world.runs[0].id, agent_id=world.agent.id, tool="lookup",
+                args_hash="h", idempotency_key=key, status="pending", result=None, duration_ms=0,
+            )  # fmt: skip
+        )
+        await s.commit()
+    tool = guard_tool(fake.tool(), world.ctx(), side_effecting=True)
+    assert await _call(tool, q="x") == IN_PROGRESS_MESSAGE
+    assert fake.calls == 0
+
+
+async def test_ledger_failure_never_reaches_the_loop(world: World) -> None:
+    def broken() -> Any:
+        raise RuntimeError("db down")
+
+    fake = Counting()
+    ctx = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, broken, 0)  # type: ignore[arg-type]
+    for side_effecting in (False, True):
+        tool = guard_tool(fake.tool(), ctx, side_effecting=side_effecting)
+        assert (await _call(tool, q=str(side_effecting))).startswith("result-")
+    full = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, broken, 99, 20)  # type: ignore[arg-type]
+    assert await _call(guard_tool(fake.tool(), full, side_effecting=False), q="y") == CAP_MESSAGE
+
+
+def test_targets_are_scoped_to_the_agents_app() -> None:
+    app_a, app_b = UUID(int=1), UUID(int=2)
+
+    def mk(app: UUID, slug: str, *, orch: bool = False, active: bool = True) -> Agent:
+        return Agent(
+            id=uuid4(), app_id=app, name=slug, slug=slug, description="d", instructions="i",
+            is_orchestrator=orch, is_active=active,
+        )  # fmt: skip
+
+    orch, mine, foreign, off = mk(app_a, "o", orch=True), mk(app_a, "mine"), mk(app_b, "foreign"), mk(app_a, "off", active=False)
+    clash = mk(app_a, "orchestrator")
+    assert set(allowed_targets(orch, [orch, mine, foreign, off, clash])) == {"mine"}
+    dept = allowed_targets(mine, [mine, orch, clash, mk(app_b, "o2", orch=True)])
+    assert dept == {"orchestrator": orch}
+    assert allowed_targets(mine, [mine, mk(app_a, "o3", orch=True, active=False)]) == {}
+
+
+def test_handoff_allowed_rejections() -> None:
+    assert handoff_allowed(0, 6, "orch", "billing", set()) == (True, "")
+    assert handoff_allowed(6, 6, "orch", "billing", set()) == (False, HANDOFF_CAP_MESSAGE)
+    assert handoff_allowed(1, 6, "orch", "billing", {("orch", "billing")}) == (False, HANDOFF_REPEAT_MESSAGE)
+    assert handoff_allowed(1, 6, "billing", "orch", {("orch", "billing")})[0] is True
+
+
+def test_transfer_tool_consults_guard_via_ctx(world: World) -> None:
+    ctx = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, world.factory, 0, handoff_count=0, from_slug="orch")
+    tool = make_transfer_tool(["billing"], ctx)
+    args = {"target": "billing", "issue_summary": "s", "announcement": "a"}
+    assert tool.invoke(args) == HANDOFF_OK
+    assert tool.invoke(args) == HANDOFF_REPEAT_MESSAGE  # A->B again in the same turn
+    capped = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, world.factory, 0, handoff_count=6, from_slug="orch")
+    assert make_transfer_tool(["billing"], capped).invoke(args) == HANDOFF_CAP_MESSAGE
+
+
+async def test_invalid_target_gives_error_tool_message_in_agent_loop() -> None:
+    from langchain.agents import create_agent
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    class Fake(GenericFakeChatModel):
+        def bind_tools(self, tools: Any, **kwargs: Any) -> "Fake":  # noqa: ARG002
+            return self
+
+    call = {"name": "transfer_to", "id": "1", "args": {"target": "nope", "issue_summary": "s", "announcement": "a"}}
+    model = Fake(messages=iter([AIMessage(content="", tool_calls=[call]), AIMessage(content="ok")]))
+    result = await create_agent(model, [make_transfer_tool(["billing"])]).ainvoke({"messages": [("user", "hi")]})
+    tool_msgs = [m for m in result["messages"] if m.type == "tool"]
+    assert [m.status for m in tool_msgs] == ["error"]  # type: ignore[attr-defined]

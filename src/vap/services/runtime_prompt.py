@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -13,6 +14,7 @@ GREETING_CUE = (
     "in one short sentence, and ask how you can help."
 )
 CALLER_MARKER = "Caller context:"
+_VIRAMA_CLASS = 9  # canonical combining class of every Indic virama
 NAME_MAX, SLUG_MAX, SUMMARY_MAX, RECENT_LINE_MAX, ROSTER_DESC_MAX = 80, 64, 500, 300, 160
 
 
@@ -38,10 +40,26 @@ class PromptParts:
     briefing_tokens: int
 
 
+_JOINERS = "\u200c\u200d"  # ZWNJ/ZWJ: Bengali, Devanagari and Malayalam need them to shape conjuncts
+
+
+def _continues_cluster(c: str) -> bool:
+    return unicodedata.category(c).startswith("M") or c in _JOINERS
+
+
+def _dangling(c: str) -> bool:
+    return c in _JOINERS or unicodedata.combining(c) == _VIRAMA_CLASS
+
+
 def _clean(text: str, limit: int) -> str:
-    """One line, no control characters, capped: keeps untrusted text from forging prompt structure."""
-    flat = "".join(" " if c.isspace() else c for c in text if c.isprintable() or c.isspace())
-    return " ".join(flat.split())[:limit]
+    """One line, no control or bidi characters, capped: keeps untrusted text from forging prompt structure."""
+    kept = (c for c in text if c.isprintable() or c.isspace() or c in _JOINERS)
+    flat = " ".join("".join(" " if c.isspace() else c for c in kept).split())
+    end = min(limit, len(flat))
+    # never cut inside a grapheme cluster: back off past marks, joiners and a dangling virama
+    while 0 < end < len(flat) and (_continues_cluster(flat[end]) or _dangling(flat[end - 1])):
+        end -= 1
+    return flat[:end].rstrip()
 
 
 def _roster(agents: Sequence[Agent], current: Agent) -> str:
