@@ -1,0 +1,42 @@
+from collections.abc import Iterable, Sequence
+from uuid import UUID
+
+from sqlalchemy import func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col, select
+
+from vap.models.agent import Agent
+from vap.models.app import App
+
+
+async def get_app(session: AsyncSession, app_id: UUID) -> App | None:
+    return await session.get(App, app_id)
+
+
+async def get_by_slug(session: AsyncSession, slug: str) -> App | None:
+    query = select(App).where(App.slug == slug)
+    return (await session.execute(query)).scalar_one_or_none()
+
+
+async def list_apps(session: AsyncSession, include_inactive: bool) -> list[App]:
+    query = select(App).order_by(col(App.created_at))
+    if not include_inactive:
+        query = query.where(col(App.is_active).is_(True))
+    return list((await session.execute(query)).scalars().all())
+
+
+async def count_active_agents(session: AsyncSession, app_ids: Iterable[UUID]) -> dict[UUID, int]:
+    query = (
+        select(Agent.app_id, func.count())
+        .where(col(Agent.app_id).in_(list(app_ids)), col(Agent.is_active).is_(True))
+        .group_by(col(Agent.app_id))
+    )
+    rows: Sequence[tuple[UUID, int]] = (await session.execute(query)).tuples().all()
+    return dict(rows)
+
+
+async def active_agent_ids(session: AsyncSession, agent_ids: Iterable[UUID]) -> set[UUID]:
+    query = select(Agent.id).where(
+        col(Agent.id).in_(list(agent_ids)), col(Agent.is_active).is_(True)
+    )
+    return set((await session.execute(query)).scalars().all())
