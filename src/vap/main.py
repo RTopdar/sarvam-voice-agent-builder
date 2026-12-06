@@ -17,6 +17,8 @@ from vap.services.prompt_service import TokenizerUnavailable, warm_encoder
 
 log = structlog.get_logger()
 
+TOKENIZER_WARM_TIMEOUT_S = 10
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -30,9 +32,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.session_factory = make_session_factory(engine)
         app.state.langfuse = await init_tracing(settings)
         try:
-            await asyncio.to_thread(warm_encoder)
-        except TokenizerUnavailable:
-            log.warning("tokenizer.warm_failed")
+            # on timeout the worker thread may keep running in the background; acceptable
+            await asyncio.wait_for(asyncio.to_thread(warm_encoder), TOKENIZER_WARM_TIMEOUT_S)
+        except (TokenizerUnavailable, TimeoutError) as exc:
+            log.warning("tokenizer.warm_failed", error=type(exc).__name__)
         log.info("app.started", env=settings.env)
         yield
         await shutdown_tracing(app.state.langfuse)

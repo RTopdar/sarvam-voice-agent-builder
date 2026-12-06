@@ -1,7 +1,11 @@
+import time
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap import main
+from vap.core.config import get_settings
 from vap.models.app import App
 from vap.prompts.platform import PLATFORM_RULES
 from vap.services import prompt_service
@@ -112,4 +116,20 @@ def test_warm_encoder_idempotent() -> None:
 
 
 def test_count_tokens_handles_special_token_text() -> None:
-    assert count_tokens("<|endoftext|>") > 0
+    assert count_tokens("<|endoftext|>") > 1
+
+
+@pytest.mark.parametrize("mode", ["raises", "hangs"])
+async def test_lifespan_continues_when_warm_fails_or_times_out(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_warm() -> None:
+        if mode == "raises":
+            raise prompt_service.TokenizerUnavailable
+        time.sleep(0.3)
+
+    monkeypatch.setattr(main, "warm_encoder", fake_warm)
+    monkeypatch.setattr(main, "TOKENIZER_WARM_TIMEOUT_S", 0.05)
+    app = main.create_app(get_settings())
+    async with app.router.lifespan_context(app):
+        pass
