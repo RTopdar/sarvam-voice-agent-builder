@@ -12,6 +12,9 @@ export const authApi = baseApi.injectEndpoints({
         body: new URLSearchParams({ username: email, password }),
       }),
     }),
+    register: b.mutation<User, { email: string; password: string; full_name?: string }>({
+      query: (body) => ({ url: "/auth/register", method: "POST", body }),
+    }),
     revoke: b.mutation<void, string>({
       query: (refresh_token) => ({ url: "/auth/logout", method: "POST", body: { refresh_token } }),
     }),
@@ -19,7 +22,7 @@ export const authApi = baseApi.injectEndpoints({
   }),
 });
 
-export const { useLoginMutation, useLazyMeQuery } = authApi;
+export const { useLoginMutation, useLazyMeQuery, useRegisterMutation } = authApi;
 
 // User-initiated logout: best-effort server-side revoke, then clear local state.
 // Forced logouts (dead refresh token) dispatch loggedOut directly and skip this.

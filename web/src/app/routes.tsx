@@ -1,6 +1,8 @@
 import { Navigate, createBrowserRouter } from "react-router";
 import { LoginPage } from "../features/auth/LoginPage";
+import { PublicOnly } from "../features/auth/PublicOnly";
 import { RequireAdmin } from "../features/auth/RequireAdmin";
+import { SignupPage } from "../features/auth/SignupPage";
 import { Layout } from "./Layout";
 
 const page = (load: () => Promise<{ default: React.ComponentType }>) => async () => ({
@@ -8,7 +10,13 @@ const page = (load: () => Promise<{ default: React.ComponentType }>) => async ()
 });
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
+  {
+    element: <PublicOnly />,
+    children: [
+      { path: "/login", element: <LoginPage /> },
+      { path: "/signup", element: <SignupPage /> },
+    ],
+  },
   {
     element: <RequireAdmin />,
     children: [

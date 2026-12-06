@@ -38,6 +38,7 @@ it("RequireAdmin shows 'Admin access required' for non-admin", () => {
   renderAt(user(false));
   expect(screen.getByText("Admin access required")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /log out/i })).toBeInTheDocument();
+  expect(screen.getByText(/python -m vap\.cli create-admin --email <your email>/)).toBeInTheDocument();
 });
 
 it("RequireAdmin renders outlet for admin", () => {
