@@ -10,6 +10,8 @@ export function TtftChart({ modelId, days }: { modelId: string; days: number }) 
   const points = series.data ?? [];
   if (series.data && points.length === 0) return <Typography color="text.secondary">No TTFT samples for {modelId} in this period.</Typography>;
   return (
+    <>
+    <Typography variant="caption" color="text.secondary">Chart covers all sources for this model; it ignores the Source filter.</Typography>
     <LineChart
       height={280}
       title={`TTFT per day for ${modelId}`}
@@ -21,5 +23,6 @@ export function TtftChart({ modelId, days }: { modelId: string; days: number }) 
         { label: "TTFT p95", data: points.map((p) => p.ttft_p95) },
       ]}
     />
+    </>
   );
 }

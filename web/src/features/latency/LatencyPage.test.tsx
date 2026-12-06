@@ -22,7 +22,7 @@ it("over-budget e2e row is highlighted", async () => {
   mount();
   const cell = await screen.findByText("pipeline");
   expect(cell.closest("tr")).toHaveAttribute("data-over-budget", "true");
-  expect(screen.getByText("1500 ms", { selector: "h5" })).toHaveAttribute("data-over-budget", "true");
+  expect(screen.getByText("1500 ms (over budget)", { selector: "h5" })).toHaveAttribute("data-over-budget", "true");
 });
 
 it("table renders p50/p90/p95 and ok rate", async () => {
@@ -82,4 +82,77 @@ it("probe 409 and 503 messages shown", async () => {
   probeStub(503, "SARVAM_API_KEY not configured");
   await userEvent.click(screen.getByRole("button", { name: "Run probe" }));
   expect(await screen.findByText("SARVAM_API_KEY not configured")).toBeInTheDocument();
+});
+
+const pickAndRun = async () => {
+  await userEvent.click(await screen.findByLabelText("mod0"));
+  await userEvent.click(screen.getByRole("button", { name: "Run probe" }));
+};
+
+it("probe success shows the results table", async () => {
+  stubApi({ "GET /admin/models": () => json(models), "POST /admin/latency/probe": () => json([row({ model_id: "mod0", n: 3 })]) });
+  mountProbe();
+  await pickAndRun();
+  const table = await screen.findByRole("table", { name: "Probe results" });
+  expect(within(table).getByText("mod0")).toBeInTheDocument();
+});
+
+it("pending probe disables run, shows progress and stays closable", async () => {
+  stubApi({ "GET /admin/models": () => json(models), "POST /admin/latency/probe": () => new Promise<Response>(() => undefined) });
+  mountProbe();
+  await pickAndRun();
+  expect(await screen.findByRole("status")).toHaveTextContent(/several minutes/);
+  expect(screen.getByRole("button", { name: "Probing..." })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Run in background / Close" })).toBeEnabled();
+});
+
+it.each(["0", "11"])("runs value %s is rejected", async (v) => {
+  stubApi({ "GET /admin/models": () => json(models) });
+  mountProbe();
+  await userEvent.click(await screen.findByLabelText("mod0"));
+  const input = screen.getByLabelText("Runs per model");
+  await userEvent.clear(input);
+  await userEvent.type(input, v);
+  expect(screen.getByRole("button", { name: "Run probe" })).toBeDisabled();
+  expect(screen.getByText(/whole number from 1 to 10/)).toBeInTheDocument();
+});
+
+it("a probe invalidates Latency so the list refetches", async () => {
+  const calls = stubApi({
+    ...base, "GET /admin/latency": () => json([rows[0]]), "GET /admin/models": () => json(models),
+    "POST /admin/latency/probe": () => json([row({ model_id: "mod0" })]),
+  });
+  mount();
+  await screen.findByRole("table", { name: "Latency" });
+  const before = calls.filter((c) => c.key === "GET /admin/latency").length;
+  await userEvent.click(screen.getByRole("button", { name: "Run probe" }));
+  await pickAndRun();
+  await vi.waitFor(() => expect(calls.filter((c) => c.key === "GET /admin/latency").length).toBeGreaterThan(before));
+});
+
+it("null percentiles render a dash", async () => {
+  stubApi({ ...base, "GET /admin/latency": () => json([row({ ttft_p50: null, ttft_p90: null, ttft_p95: null, tokens_per_s_p50: null })]) });
+  mount();
+  const tr = (await screen.findByRole("table", { name: "Latency" })).querySelectorAll("tbody tr")[0] as HTMLElement;
+  expect(within(tr).getAllByText("-")).toHaveLength(4);
+});
+
+it("response gap card says no live data yet without e2e rows", async () => {
+  stubApi({ ...base, "GET /admin/latency": () => json([rows[0]]) });
+  mount();
+  expect(await screen.findByText("no live data yet")).toBeInTheDocument();
+});
+
+it("over-budget gap card says so in text, not only colour", async () => {
+  stubApi({ ...base, "GET /admin/latency": () => json(rows) });
+  mount();
+  expect(await screen.findByText("1500 ms (over budget)")).toBeInTheDocument();
+});
+
+it("chart with data does not show the empty message", async () => {
+  const calls = stubApi({ "GET /admin/latency": () => json([rows[0]]), "GET /admin/latency/series": () => json([{ day: "2026-12-01", ttft_p50: 300, ttft_p95: 500, n: 4 }]) });
+  mount();
+  expect(await screen.findByText(/ignores the Source filter/)).toBeInTheDocument();
+  expect(calls.some((c) => c.key === "GET /admin/latency/series")).toBe(true);
+  expect(screen.queryByText(/No TTFT samples/)).not.toBeInTheDocument();
 });

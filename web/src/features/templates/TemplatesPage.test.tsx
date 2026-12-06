@@ -29,7 +29,7 @@ it("template delete asks for confirmation", async () => {
   await vi.waitFor(() => expect(calls.some((c) => c.key === "DELETE /admin/templates/1")).toBe(true));
 });
 
-it("kind filter requests the kind", async () => {
+it("kind filter shows only matching rows", async () => {
   stubApi({ "GET /admin/templates": () => json(list) });
   mount();
   await screen.findByText("Polite");

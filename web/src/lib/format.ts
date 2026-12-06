@@ -8,6 +8,7 @@ export const UNIT_INFO: Record<PriceUnit, { factor: bigint; label: string }> = {
   stt_second: { factor: 60n, label: "₹ / min" },
   tts_char: { factor: 1_000n, label: "₹ / 1,000 chars" },
 };
+export const MAX_PER_UNIT = 1000; // mirrors InrPerUnit le=1000 in src/vap/schemas/price.py
 export const PER_UNIT_SCALE = 8; // inr_per_unit is Numeric(18, 8)
 
 const DECIMAL_RE = /^\d+(\.\d+)?$/; // user input only
@@ -42,6 +43,19 @@ export function toPerUnit(human: string, unit: PriceUnit): string {
   const { n, scale } = parse(human);
   const q = divRound(n * pow10(PER_UNIT_SCALE), pow10(scale) * UNIT_INFO[unit].factor);
   return show(q, PER_UNIT_SCALE);
+}
+
+/** Why a human-unit input cannot be stored faithfully (or at all), else null. */
+export function perUnitIssue(human: string, unit: PriceUnit): string | null {
+  if (!isDecimal(human)) return "Enter a non-negative number";
+  const per = toPerUnit(human, unit);
+  if (parse(human).n > 0n && parse(per).n === 0n) return "Too small: rounds to zero at 8 decimal places per unit";
+  if (Number(per) > MAX_PER_UNIT) return "Per-unit price must be at most 1000";
+  // Per-minute prices are divided by 60 and inherently rounded, so only exact (power of ten) units are checked.
+  const exact = UNIT_INFO[unit].factor !== 60n;
+  const { n, scale } = parse(human);
+  if (exact && toHuman(per, unit) !== show(n, scale)) return "Too precise: stored with 8 decimal places";
+  return null;
 }
 
 /** "₹x" with up to 2 decimals trimmed; "<₹0.01" for a tiny non-zero value. */

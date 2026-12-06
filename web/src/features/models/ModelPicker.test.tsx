@@ -46,3 +46,14 @@ it("probe 503 message shown", async () => {
   await userEvent.click((await screen.findAllByRole("button", { name: /run probe/i }))[0]!);
   expect(await screen.findByText("SARVAM_API_KEY not configured")).toBeInTheDocument();
 });
+
+it("no placeholder row while the model list is loading", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  stubApi({ "GET /admin/models": async () => { await gate; return json(models); }, "GET /admin/latency": () => json([]) });
+  mount();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  expect(screen.queryByText("price unknown")).not.toBeInTheDocument();
+  release();
+  expect(await screen.findByRole("radio", { name: /m-known/ })).toBeChecked();
+});

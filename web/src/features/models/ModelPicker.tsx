@@ -2,7 +2,11 @@ import { Alert, Button, Chip, Radio, Table, TableBody, TableCell, TableHead, Tab
 import { errorMessage } from "../../lib/apiError";
 import { perMillion } from "../../lib/format";
 import type { LatencyStats, ModelOption } from "../../types/api";
-import { useListModelsQuery, useProbeStatsQuery, useRunProbeMutation } from "./modelsApi";
+import { useListLatencyQuery, useRunProbesMutation } from "../latency/latencyApi";
+import { useListModelsQuery } from "./modelsApi";
+
+const PICKER_STATS = { source: "probe", stage: "llm", days: 7 };
+const PICKER_PROBE_RUNS = 3;
 
 interface Props {
   value: string;
@@ -16,8 +20,8 @@ const placeholder = (id: string): ModelOption => ({
 
 export function ModelPicker({ value, onChange }: Props) {
   const models = useListModelsQuery();
-  const stats = useProbeStatsQuery();
-  const [runProbe, probe] = useRunProbeMutation();
+  const stats = useListLatencyQuery(PICKER_STATS);
+  const [runProbe, probe] = useRunProbesMutation();
   const byModel = new Map<string, LatencyStats>((stats.data ?? []).map((s) => [s.model_id, s]));
 
   // A saved model stays selectable even when the catalog no longer lists it (or is down).
@@ -67,8 +71,8 @@ export function ModelPicker({ value, onChange }: Props) {
                   ) : (
                     <>
                       <Typography component="span" variant="body2" color="text.secondary">not measured</Typography>{" "}
-                      <Button size="small" disabled={probe.isLoading} onClick={() => void runProbe(m.id)} aria-label={`Run probe for ${m.id}`}>
-                        {probe.isLoading && probe.originalArgs === m.id ? "Probing..." : "Run probe"}
+                      <Button size="small" disabled={probe.isLoading} onClick={() => void runProbe({ model_ids: [m.id], runs: PICKER_PROBE_RUNS })} aria-label={`Run probe for ${m.id}`}>
+                        {probe.isLoading && probe.originalArgs?.model_ids[0] === m.id ? "Probing..." : "Run probe"}
                       </Button>
                     </>
                   )}

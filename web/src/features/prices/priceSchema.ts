@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { isDecimal, toPerUnit } from "../../lib/format";
+import { isDecimal, perUnitIssue } from "../../lib/format";
 
 export const PLAN_TIERS = ["pay_as_you_go", "pro", "growth", "business"] as const;
 export const UNITS = ["token_in", "token_cached", "token_out", "stt_second", "tts_char"] as const;
-const MAX_PER_UNIT = 1000; // mirrors InrPerUnit le=1000 in src/vap/schemas/price.py
 
 /** Human-unit value as typed; must convert to a per-unit decimal within 0..1000. */
 export const humanValue = z.string().trim().refine(isDecimal, "Enter a non-negative number");
@@ -21,8 +20,8 @@ export const priceSchema = z
     source_note: z.string(),
   })
   .superRefine((v, ctx) => {
-    if (isDecimal(v.value) && Number(toPerUnit(v.value, v.unit)) > MAX_PER_UNIT)
-      ctx.addIssue({ code: "custom", path: ["value"], message: "Per-unit price must be at most 1000" });
+    const issue = isDecimal(v.value) ? perUnitIssue(v.value, v.unit) : null;
+    if (issue) ctx.addIssue({ code: "custom", path: ["value"], message: issue });
     if (v.effective_to && v.effective_to < v.effective_from)
       ctx.addIssue({ code: "custom", path: ["effective_to"], message: "Must be on or after the start date" });
   });

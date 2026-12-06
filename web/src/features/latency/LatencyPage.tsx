@@ -22,10 +22,10 @@ function Stat({ label, value, red }: { label: string; value: string; red?: boole
   );
 }
 
-function Summary({ rows }: { rows: LatencyStats[] }) {
+function Summary({ rows, gapRows }: { rows: LatencyStats[]; gapRows: LatencyStats[] }) {
   const p50 = nums(rows.map((r) => r.ttft_p50));
   const p90 = nums(rows.map((r) => r.ttft_p90));
-  const e2e = rows.filter((r) => r.stage === "e2e");
+  const e2e = gapRows.filter((r) => r.stage === "e2e");
   const gap = nums(e2e.map((r) => r.total_p90));
   const samples = rows.reduce((a, r) => a + r.n, 0);
   const ok = rows.reduce((a, r) => a + r.n * r.ok_rate, 0);
@@ -36,7 +36,7 @@ function Summary({ rows }: { rows: LatencyStats[] }) {
       <Stat label="Worst TTFT p90" value={fmt(p90, Math.max)} />
       <Stat
         label="Response gap p90 (e2e)"
-        value={gap.length ? `${Math.max(...gap)} ms` : "no live data yet"}
+        value={gap.length ? `${Math.max(...gap)} ms${e2e.some((r) => r.over_budget) ? " (over budget)" : ""}` : "no live data yet"}
         red={e2e.some((r) => r.over_budget)}
       />
       <Stat label="Overall OK rate" value={samples ? `${Math.round((ok / samples) * 100)}%` : "-"} />
@@ -51,6 +51,8 @@ export default function LatencyPage() {
   const [probing, setProbing] = useState(false);
   const [chartModel, setChartModel] = useState("");
   const latency = useListLatencyQuery({ source, stage, days });
+  // The response-gap card ignores the stage filter, so filtering to llm does not blank it.
+  const gap = useListLatencyQuery({ source, stage: "e2e", days });
   const rows = latency.data ?? [];
   const modelIds = [...new Set(rows.map((r) => r.model_id))];
   const shown = modelIds.includes(chartModel) ? chartModel : (modelIds[0] ?? "");
@@ -83,7 +85,7 @@ export default function LatencyPage() {
         </Alert>
       ) : latency.data && (
         <>
-          <Summary rows={rows} />
+          <Summary rows={rows} gapRows={gap.data ?? []} />
           <LatencyTable rows={rows} />
           <Stack spacing={1}>
             <TextField select size="small" label="Chart model" value={shown} onChange={(e) => setChartModel(e.target.value)} sx={{ maxWidth: 320 }}>

@@ -12,7 +12,8 @@ const MAX_RUNS = 10;
 
 export function ProbeDialog({ onClose }: { onClose: () => void }) {
   const models = useListModelsQuery();
-  const [run, probe] = useRunProbesMutation();
+  // Fixed cache key: the pending/result state survives closing and reopening the dialog.
+  const [run, probe] = useRunProbesMutation({ fixedCacheKey: "latency-probe" });
   const [selected, setSelected] = useState<string[]>([]);
   const [runs, setRuns] = useState(3);
   const full = selected.length >= MAX_PROBE_MODELS;
@@ -20,11 +21,11 @@ export function ProbeDialog({ onClose }: { onClose: () => void }) {
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   return (
-    <Dialog open onClose={probe.isLoading ? undefined : onClose} fullWidth maxWidth="lg" aria-labelledby="probe-title">
+    <Dialog open onClose={onClose} fullWidth maxWidth="lg" aria-labelledby="probe-title">
       <DialogTitle id="probe-title">Run latency probe</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ pt: 1 }}>
-          <Alert severity="info">Costs a few paise per run (200-token cap, 3 prompts). A probe can take up to 5 minutes; keep this window open.</Alert>
+          <Alert severity="info">Costs a few paise per run: up to 1,024 output tokens per call, 3 prompts per run. A probe can take up to 5 minutes; you can close this window and it keeps running. Reasoning models may take longer; a call that hits the token cap is recorded as a failure.</Alert>
           {models.isError && <Alert severity="warning">Model list unavailable: {errorMessage(models.error)}</Alert>}
           <Typography variant="subtitle2">Models (up to {MAX_PROBE_MODELS})</Typography>
           <FormGroup>
@@ -44,7 +45,7 @@ export function ProbeDialog({ onClose }: { onClose: () => void }) {
           {probe.isLoading && (
             <div role="status">
               <LinearProgress />
-              <Typography variant="body2" sx={{ mt: 1 }}>Probing {selected.length} model(s), {runs} run(s) each. This can take several minutes; do not resubmit.</Typography>
+              <Typography variant="body2" sx={{ mt: 1 }}>Probing {selected.length} model(s), {runs} run(s) each. This can take several minutes and keeps running if you close this window.</Typography>
             </div>
           )}
           {probe.isError && <Alert severity="error">{errorMessage(probe.error, "Probe failed")}</Alert>}
@@ -52,7 +53,7 @@ export function ProbeDialog({ onClose }: { onClose: () => void }) {
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={probe.isLoading}>Close</Button>
+        <Button onClick={onClose}>{probe.isLoading ? "Run in background / Close" : "Close"}</Button>
         <Button variant="contained" disabled={probe.isLoading || selected.length === 0 || !runsValid} onClick={() => void run({ model_ids: selected, runs })}>
           {probe.isLoading ? "Probing..." : "Run probe"}
         </Button>
