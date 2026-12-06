@@ -4,6 +4,7 @@
 - `test.sh [--py|--web]` - all checks, stops at the first failure.
 - `smoke.py` - API smoke of the admin flow against a running server. Needs `ADMIN_EMAIL` and `ADMIN_PASSWORD`; optional `BASE_URL`, `SMOKE_LIVE_PROBE=1` (needs `SARVAM_API_KEY` on the server).
 - `live_check_sarvam.py` - opt-in live check, not part of any test run. Needs `RUN_LIVE=1` and `SARVAM_API_KEY` in the environment. Spends real quota: exactly 1 short streamed LLM call (`sarvam-105b` with every `ModelParams` field) and 2 tiny TTS calls (a `bulbul:v4-flash` and a `bulbul:v3` speaker pattern). Prints PASS/FAIL per call, never the key. Run: `RUN_LIVE=1 SARVAM_API_KEY=... uv run python scripts/live_check_sarvam.py`.
+- `live/_guard.py` - `require_live(name)` (opt-in via `VAP_LIVE=1`, else logs SKIP and exits 0) and `SpendGuard` (hard caps on audio seconds, TTS chars, LLM calls and INR) used by every live check. `spikes/` holds opt-in measurement scripts (`make_fixtures.py`, `tts_stream.py`); run with `VAP_LIVE=1 uv run python scripts/spikes/<name>.py`.
 - `check_line_cap.sh` - 500-line cap on source files.
 
 `make dev | test | test-py | test-web | smoke | db` wrap these.
