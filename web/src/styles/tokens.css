@@ -1,0 +1,27 @@
+:root {
+  --vap-radius: 8px;
+  --vap-ease: cubic-bezier(0.2, 0, 0, 1);
+  --vap-d-fast: 150ms;
+  --vap-d-base: 200ms;
+  --vap-d-slow: 250ms;
+  --vap-focus: #0b6b69;
+  --vap-sidebar: #f5f5f4;
+  --vap-border: #e2e2df;
+  --vap-subtle: #f5f5f4;
+  --vap-input-border: #8f8f89;
+  --vap-brand-ground: #0e1413;
+}
+[data-mui-color-scheme="dark"] {
+  --vap-focus: #3cc4be;
+  --vap-sidebar: #0e0e0d;
+  --vap-border: #2e2e2b;
+  --vap-subtle: #222220;
+  --vap-input-border: #6f6f69;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--vap-focus);
+  outline-offset: 2px;
+}
