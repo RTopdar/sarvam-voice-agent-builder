@@ -89,7 +89,7 @@ def main() -> int:
         if orch.status_code != 201 or dept.status_code != 201:
             return 1
         orch_id, dept_id = orch.json()["id"], dept.json()["id"]
-        created["agents"] = f"{orch_id},{dept_id}"
+        created["agents"] = dept_id  # the orchestrator cannot be deactivated (409 by design)
 
         r = client.get(f"{API}/admin/apps/{app_id}")
         report("app ready", r.status_code == 200 and r.json().get("ready") is True)
@@ -142,6 +142,8 @@ def main() -> int:
             report("live probe tokens_per_s_p50", tps is not None, f"HTTP {r.status_code} value={tps}")
         else:
             skip("live probe", "set SMOKE_LIVE_PROBE=1 (needs SARVAM_API_KEY on the server)")
+    except (ValueError, KeyError, TypeError, IndexError, httpx.HTTPError) as exc:
+        report("unexpected response", False, f"{type(exc).__name__}: {exc}"[:200])
     finally:
         cleanup(client, created)
     print(f"\n{'FAILED' if failures else 'OK'}: {failures} failure(s)")
@@ -160,7 +162,8 @@ def cleanup(client: httpx.Client, created: dict[str, str]) -> None:
             done += client.delete(f"{API}{path}").status_code in (200, 204)
         except httpx.HTTPError:
             pass
-    print(f"INFO  cleanup deactivated {done}/{len(targets)}")
+    print(f"INFO  cleanup: {done}/{len(targets)} deactivated (app, department agent, template, user).")
+    print("INFO  orchestrator left active by design (API forbids deactivating an orchestrator)")
 
 
 if __name__ == "__main__":

@@ -26,16 +26,21 @@ need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found. $2"; }
 need uv "Install: https://docs.astral.sh/uv/"
 need npm "Install Node.js >= 22 (includes npm)."
 need node "Install Node.js >= 22."
+need curl "Install curl."
+need python3 "Install Python 3."
+need grep "Install grep."
 need docker "Install Docker (with the compose plugin)."
 node_major=$(node -p 'process.versions.node.split(".")[0]')
 [ "$node_major" -ge 22 ] || die "node >= 22 required (found $(node -v))"
 
-port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || (exec 3<>"/dev/tcp/::1/$1") 2>/dev/null; }
 
 if [ ! -f .env ]; then
   [ -f .env.example ] || die ".env.example missing"
   secret=$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')
   sed "s/^JWT_SECRET=.*/JWT_SECRET=${secret}/" .env.example > .env
+  chmod 600 .env
+  grep -qE '^JWT_SECRET=[0-9a-f]{64}$' .env || die "failed to set JWT_SECRET in .env"
   echo "Created .env with a generated JWT_SECRET."
 fi
 if ! grep -qE '^SARVAM_API_KEY=.+' .env; then
@@ -91,8 +96,10 @@ else
     generated=1
   fi
   # shortcut: the cli only takes --password on argv, so it is briefly visible in `ps`; fine for local dev.
-  uv run python -m vap.cli create-admin --email "$admin_email" --password "$ADMIN_PASSWORD" >/dev/null 2>&1 \
-    || die "create-admin failed"
+  if ! admin_err=$(uv run python -m vap.cli create-admin --email "$admin_email" \
+    --password "$ADMIN_PASSWORD" 2>&1 >/dev/null); then
+    die "create-admin failed: ${admin_err//"$ADMIN_PASSWORD"/***}"
+  fi
   echo "Created admin: $admin_email"
   [ "$generated" = 1 ] && echo "Generated admin password (shown once): $ADMIN_PASSWORD"
   unset ADMIN_PASSWORD
@@ -103,13 +110,23 @@ if [ "$WEB" = 1 ] && [ ! -d web/node_modules ]; then
 fi
 
 mkdir -p .run
-grep -qxF '.run/' .gitignore 2>/dev/null || echo '.run/' >> .gitignore
 
 pids=()
 cleanup() {
   trap - EXIT INT TERM
   for pid in "${pids[@]:-}"; do
     [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null || true
+  done
+  for _ in $(seq 1 20); do
+    alive=0
+    for pid in "${pids[@]:-}"; do
+      [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && alive=1
+    done
+    [ "$alive" = 0 ] && break
+    sleep 0.5
+  done
+  for pid in "${pids[@]:-}"; do
+    [ -n "$pid" ] && kill -9 -- "-$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
 }
@@ -127,6 +144,7 @@ fi
 echo -n "Waiting for API"
 ok=0
 for _ in $(seq 1 30); do
+  kill -0 "${pids[0]}" 2>/dev/null || { echo; die "API process exited (see .run/api.log)"; }
   if curl -fsS http://localhost:8000/health 2>/dev/null | grep -q '"ok"'; then ok=1; break; fi
   echo -n "."; sleep 2
 done

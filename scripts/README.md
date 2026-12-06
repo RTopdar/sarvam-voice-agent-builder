@@ -6,3 +6,5 @@
 - `check_line_cap.sh` - 500-line cap on source files.
 
 `make dev | test | test-py | test-web | smoke | db` wrap these.
+
+smoke.py reads the same `ADMIN_EMAIL`/`ADMIN_PASSWORD` as dev.sh. dev.sh prints a generated password only when it creates the admin; an existing admin's password is never printed.
