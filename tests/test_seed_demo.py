@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from vap.cli import _seed_demo
 from vap.models.enums import TemplateKind
 from vap.schemas.agent import AgentCreate
-from vap.seed.demo import AGENTS, APP, TEMPLATES, seed_demo
+from vap.seed.demo import AGENTS, APP, BENGALI_AGENT, TEMPLATES, seed_bengali_agent, seed_demo
 from vap.services import agent_service, app_service, template_service
 
 APPS_URL = "/api/v1/admin/apps"
@@ -41,7 +41,7 @@ async def test_second_run_creates_nothing(session: AsyncSession) -> None:
 
 
 async def test_cli_wrapper_is_idempotent(session_factory: async_sessionmaker[AsyncSession]) -> None:
-    assert (await _seed_demo(session_factory))["agents"] == 4
+    assert (await _seed_demo(session_factory))["agents"] == 5
     assert (await _seed_demo(session_factory))["agents"] == 0
 
 
@@ -124,3 +124,38 @@ async def test_concurrent_runs_seed_exactly_once(
         assert [a.slug for a in apps] == ["demo-bank"]
         assert apps[0].agent_count == 4
         assert len(await template_service.list_templates(s)) == 3
+
+
+async def test_bengali_agent_is_added_to_existing_app(session: AsyncSession) -> None:
+    await seed_demo(session)
+
+    assert await seed_bengali_agent(session) == 1
+    assert await seed_bengali_agent(session) == 0
+    agents = await agent_service.list_agents(session, await _demo_app_id(session), include_inactive=True)
+    assert sorted(a.slug for a in agents if a.slug == BENGALI_AGENT.slug) == ["bangla-support"]
+    assert len(agents) == len(AGENTS) + 1
+
+
+async def test_deactivated_bengali_agent_is_not_recreated(session: AsyncSession) -> None:
+    await seed_demo(session)
+    await seed_bengali_agent(session)
+    app_id = await _demo_app_id(session)
+    agents = await agent_service.list_agents(session, app_id, include_inactive=True)
+    bengali = next(a for a in agents if a.slug == "bangla-support")
+    await agent_service.deactivate_agent(session, bengali.id)
+
+    assert await seed_bengali_agent(session) == 0
+    agents = await agent_service.list_agents(session, app_id, include_inactive=True)
+    assert [a.slug for a in agents if a.slug == "bangla-support"] == ["bangla-support"]
+
+
+async def test_bengali_agent_skipped_when_demo_app_missing(session: AsyncSession) -> None:
+    assert await seed_bengali_agent(session) == 0
+    assert await app_service.list_apps(session, include_inactive=True) == []
+
+
+async def test_bengali_agent_validates_through_agent_create() -> None:
+    validated = AgentCreate.model_validate(BENGALI_AGENT.model_dump())
+    assert validated.languages == ["bn-IN", "en-IN"]
+    assert validated.voice.model == "bulbul:v4-flash"
+    assert validated.is_orchestrator is False

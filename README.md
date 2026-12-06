@@ -138,7 +138,7 @@ docker compose up -d postgres             # Postgres 17 on 127.0.0.1:5436
 cp .env.example .env                      # then set JWT_SECRET (openssl rand -hex 32)
 uv run alembic upgrade head
 uv run python -m vap.cli seed-prices
-uv run python -m vap.cli seed-demo         # optional: demo app + 4 agents, seeded once (skipped if demo-bank ever existed)
+uv run python -m vap.cli seed-demo         # optional: demo app + 5 agents (incl. Bengali), seeded once (skipped if demo-bank ever existed)
 uv run python -m vap.cli create-admin --email you@example.com --password 'choose-a-strong-password'
 uv run uvicorn vap.main:create_app --factory --reload
 

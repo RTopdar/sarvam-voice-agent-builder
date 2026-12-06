@@ -5,9 +5,11 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from vap.core.constants import DEFAULT_MODEL
 from vap.models.agent import Agent, PromptTemplate
 from vap.models.app import App
 from vap.models.enums import TemplateKind
+from vap.repositories import agents as agent_repo
 from vap.repositories import apps as app_repo
 from vap.schemas.agent import AgentCreate
 from vap.schemas.app import AppCreate
@@ -149,6 +151,26 @@ AGENTS = [
 ]
 
 
+BENGALI_AGENT = AgentCreate(
+    name="Bangla Support (বাংলা)",
+    slug="bangla-support",
+    description="Bengali-speaking callers: account, card and branch questions.",
+    instructions=(
+        "You handle general Demo Bank questions for Bengali-speaking callers: account queries, cards "
+        "and branch information. Always reply in Bengali script, even if the caller speaks English or "
+        "Hindi; keep brand names in English. Use short spoken sentences, one idea at a time. "
+        "Read back any digit sequence, such as an account or card number, one group at a time, and ask "
+        "the caller to confirm it before you act. Never invent balances, card details, branch hours or "
+        "policies; if you do not know, say so. " + _HANDBACK
+    ),
+    tone=WARM_TONE,
+    languages=["bn-IN", "en-IN"],
+    voice=VoiceConfig(model="bulbul:v4-flash", speaker="roopa_bn_conversational"),
+    model_name=DEFAULT_MODEL,
+    model_params=ModelParams(temperature=0.5, max_tokens=512),
+)
+
+
 async def seed_demo(session: AsyncSession, catalog: ModelCatalog | None = None) -> dict[str, int]:
     """Seed the demo once. If the `demo-bank` slug exists in any state, do nothing.
 
@@ -180,6 +202,23 @@ async def seed_demo(session: AsyncSession, catalog: ModelCatalog | None = None) 
     created.update(templates=len(template_ids), apps=1, agents=len(AGENTS))
     log.info("demo.seeded", **created)
     return created
+
+
+async def seed_bengali_agent(session: AsyncSession) -> int:
+    """Add the Bengali agent to an existing `demo-bank` app, once. Returns 1 if created, else 0.
+
+    Runs after `seed_demo` so that demos seeded before this agent existed get it too. A deactivated
+    agent with the same slug still counts as existing, so it is never re-created.
+    """
+    app = await app_repo.get_by_slug(session, APP.slug)
+    if app is None or await agent_repo.slug_exists(session, app.id, BENGALI_AGENT.slug):
+        return 0
+    try:
+        await agent_service.create_agent(session, app.id, BENGALI_AGENT, None)
+    except agent_service.AgentSlugTaken:
+        return 0
+    log.info("demo.bengali_seeded")
+    return 1
 
 
 async def _undo(session: AsyncSession, app_id: UUID, template_ids: list[UUID]) -> None:

@@ -10,7 +10,7 @@ from vap.db.engine import make_engine, make_session_factory
 from vap.models.user import User
 from vap.repositories import users
 from vap.schemas.user import UserCreate
-from vap.seed.demo import seed_demo
+from vap.seed.demo import seed_bengali_agent, seed_demo
 from vap.seed.prices import seed_prices
 
 log = structlog.get_logger()
@@ -61,7 +61,9 @@ async def _run_seed_prices() -> None:
 
 async def _seed_demo(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, int]:
     async with session_factory() as session:
-        return await seed_demo(session)
+        counts = await seed_demo(session)
+        counts["agents"] += await seed_bengali_agent(session)
+        return counts
 
 
 async def _run_seed_demo() -> None:
