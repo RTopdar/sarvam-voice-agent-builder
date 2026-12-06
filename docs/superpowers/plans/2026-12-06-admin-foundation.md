@@ -218,11 +218,25 @@
 - [ ] All web checks pass; manual smoke: run a real probe on `sarvam-105b-conversations` and `sarvam-105b`, see TTFT p50/p95 and the reasoning model's higher TTFT.
 - [ ] Commit `feat(web): latency dashboard and probe dialog`.
 
-### Task 14: Docs sync and final verification
+### Task 14: Startup and test scripts
 
 **Files:**
-- Modify: `IMPLEMENTATION_PLAN.md`, `README.md` (run instructions for backend and `web/`), `.env.example`; create `doc/feature/*.md` concept docs for each new module and update `doc/feature/index.md`.
+- Create: `scripts/dev.sh` (one-command local start), `scripts/test.sh` (all checks), `scripts/smoke.py` (API smoke of the admin flow against a running server), `Makefile` (thin aliases: `make dev`, `make test`, `make smoke`)
 
-- [ ] Run `uv run ruff check . && uv run pyright && uv run pytest`, `cd web && npm run build && npm test && npm run lint`, `bash scripts/check_line_cap.sh`; all green.
-- [ ] Delegate docs to the `doc-sync` subagent (rule #4); main thread validates links and the plan/index.
-- [ ] Commit `docs: sync plan and feature docs for admin foundation`.
+**Interfaces:**
+- `scripts/dev.sh`: idempotent; checks `uv`, `node`, `docker`; copies `.env.example` to `.env` if missing (never overwrites; prints what to fill in); `docker compose up -d postgres` and waits for health; `uv run alembic upgrade head`; `uv run python -m vap.cli seed-prices`; creates the admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` env (defaults `admin@example.com` / a generated random password printed once, never written to a tracked file); installs web deps if `web/node_modules` is missing; starts uvicorn (port 8000) and `npm run dev` (port 5173), trapping Ctrl-C to stop both; prints the URLs.
+- `scripts/test.sh`: runs `uv run ruff check . && uv run pyright && uv run pytest`, `bash scripts/check_line_cap.sh`, then `cd web && npm run lint && npm test -- --run && npm run build`; exits non-zero on the first failure.
+- `scripts/smoke.py` (httpx, async): against `BASE_URL` (default `http://localhost:8000`) logs in as the admin, then exercises: create template → create app → create orchestrator + department agents → prompt preview → switch orchestrator → list models → list prices → latency probe skipped unless `SARVAM_API_KEY` is set (reports "skipped") → cleanup (soft-deactivate the app). Prints a PASS/FAIL line per step and exits non-zero on any failure. Idempotent via a random run suffix on slugs.
+
+- [ ] Run `shellcheck` if available on the scripts (skip if not installed, say so); run `scripts/test.sh` green; run `scripts/dev.sh` in the background, wait for readiness, run `uv run python scripts/smoke.py` and see all steps PASS; stop the servers.
+- [ ] Commit `feat: startup, test and smoke scripts`.
+
+### Task 15: Docs sync, README, final verification
+
+**Files:**
+- Modify: `IMPLEMENTATION_PLAN.md`, `.env.example`; create `README.md` (replace the existing), `doc/feature/*.md` concept docs for each new module and update `doc/feature/index.md`.
+
+**Interfaces:** README sections: one-line pitch + keyword-rich intro; feature list (admin UI, apps/orchestrator/department agents, prompt templates, token-cost meter, live Sarvam model catalog with prices, measured-latency probes and dashboard, handoff design); architecture diagram (mermaid); quickstart (`scripts/dev.sh`); screenshots section (placeholder images generated in Task 15 only if real screenshots can be captured, otherwise omitted, never fake); configuration table (env vars); API overview (admin routes); testing (`scripts/test.sh`, `scripts/smoke.py`); roadmap (plans 2–4: runtime + handoff, voice WebSocket with server-side VAD, dashboards/estimator; telephony-grade STT eval); design docs links; honest "status" section (what works today vs planned); contributing; license note (ask owner; do not invent a license).
+
+- [ ] Run `scripts/test.sh` and `scripts/smoke.py` green; delegate concept docs to the `doc-sync` subagent (rule #4); main thread validates links and the plan/index.
+- [ ] Commit `docs: readme, concept docs, plan sync`.
