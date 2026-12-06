@@ -28,13 +28,17 @@ status: stable
 
 | Enum | Values |
 |---|---|
-| `LinkType` | `delegate`, `handoff` |
 | `ConnectorType` | `http`, `mcp`, `databricks` |
 | `ConnectorStatus` | `active`, `error`, `disabled` |
-| `CitationMode` | `required`, `optional`, `off` |
 | `MessageRole` | `user`, `assistant`, `tool`, `system` |
 | `Channel` | `voice`, `text` |
 | `RunStatus` | `running`, `succeeded`, `failed` |
+| `TemplateKind` | prompt template kind (see [models_prompt_template](/doc/feature/models_prompt_template.md)) |
+| `PriceUnit` | `token_in`, `token_cached`, `token_out`, `stt_second`, `tts_char` ([models_price](/doc/feature/models_price.md)) |
+| `Stage` | `llm`, `stt`, `tts`, `eos` (end-of-speech delay), `e2e` (response gap) ([models_latency](/doc/feature/models_latency.md)) |
+| `SampleSource` | `probe`, `live` ([models_latency](/doc/feature/models_latency.md)) |
+
+`LinkType` and `CitationMode` no longer exist in `enums.py` (their tables were removed or are unused).
 
 ## Gotchas
 

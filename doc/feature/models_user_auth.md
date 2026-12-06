@@ -21,7 +21,8 @@ Persistence for accounts and refresh-token sessions. Both models are defined her
 | `hashed_password` | str | required |
 | `full_name` | str or None | optional |
 | `is_active` | bool | default `True` |
-| `is_superuser` | bool | default `False` |
+| `is_superuser` | bool | default `False`; admin role gate |
+| `preferred_language` | str or None | optional, added in the admin foundation migration |
 
 Inherits `id`, `created_at`, `updated_at` from `IdTimestamps`.
 

@@ -1,0 +1,12 @@
+---
+type: Script
+title: scripts/dev.sh
+description: One-command local start: Postgres, migrations, price seed, admin account, API on :8000 and web UI on :5173.
+resource: scripts/dev.sh
+tags: [script, dev, operations]
+status: stable
+---
+
+# scripts/dev.sh
+
+Start with `make dev`. Steps: checks tools (Node >= 22 for the web), starts Postgres (`docker compose`), runs `alembic upgrade head`, `vap.cli seed-prices` ([cli_admin_commands](/doc/feature/cli_admin_commands.md)), creates the admin if missing, runs `npm ci` in `web/` when needed, then starts uvicorn (`vap.main:create_app`, port 8000) and Vite (port 5173). Logs go to `.run/`.

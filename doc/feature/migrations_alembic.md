@@ -31,7 +31,13 @@ Versions the schema defined by the SQLModel tables. `migrations/env.py` runs mig
 
 | Revision | Parent | Content |
 |---|---|---|
-| `58fb6ce680eb` | none (initial) | Creates all 11 tables, their indexes, and enum types. Downgrade drops them in reverse order. |
+| `58fb6ce680eb` | none (initial) | Creates the original 11 tables, their indexes, and enum types. Downgrade drops them in reverse order. |
+| `94a389768a79` | `58fb6ce680eb` | Admin foundation: adds `app`, `prompt_template`, `price`; reshapes `agent`; adds `user.preferred_language`; removes `agent_link`. |
+| `c3d5e7f9a1b2` | `94a389768a79` | `agent.source_template_id` FK becomes `ON DELETE SET NULL`. |
+| `d4e6f8a0b2c3` | `c3d5e7f9a1b2` | Partial unique index: one active orchestrator per app. |
+| `a0474f6e25ee` | `d4e6f8a0b2c3` | Adds `latency_sample` with `(model_id, created_at)` index. |
+
+Head is `a0474f6e25ee`. Schema now has 14 tables (see [models_base_enums](/doc/feature/models_base_enums.md) and per-model docs).
 
 ## Common commands
 

@@ -1,0 +1,21 @@
+---
+type: Data Model
+title: LatencySample model
+description: One measured latency sample per model call or probe, used for p50/p90/p95 stats.
+resource: src/vap/models/latency.py
+tags: [models, latency, observability]
+status: stable
+---
+
+# LatencySample model (table `latency_sample`)
+
+## Purpose
+
+Raw measurements behind the latency dashboard. Stats are computed on read by [service_latency](/doc/feature/service_latency.md).
+
+## Fields
+
+- `stage` (`Stage`), `model_id`, `source` (`SampleSource`), `first_token_ms`, `ttft_ms`, `total_ms`, `output_tokens`, `tokens_per_s`, `ok`, `error` (class name only), `conversation_id` (nullable, for future runtime samples).
+- Index on `(model_id, created_at)`.
+
+Written by [service_latency_probe](/doc/feature/service_latency_probe.md). Exposed via the [admin API](/doc/feature/api_routes_admin.md).

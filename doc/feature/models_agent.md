@@ -1,66 +1,36 @@
 ---
 type: Data Model
-title: Agent, AgentLink and AgentTool models
-description: Table definitions for agents, directed agent-to-agent links, and agent-to-tool assignments, with their uniqueness and check constraints.
+title: Agent and AgentTool models
+description: Table definitions for agents (belonging to one app, one active orchestrator max) and agent-to-tool assignments. AgentLink was removed.
 resource: src/vap/models/agent.py
-tags: [models, agent, delegation, tools, constraints]
+tags: [models, agent, handoff, constraints]
 status: stable
 ---
 
-> **Note:** These tables exist in the schema, but no routes or services use them yet.
-
-# Agent, AgentLink and AgentTool models
-
-## Purpose
-
-Schema for configurable agents, the delegation or handoff graph between them, and which tools each agent may call.
+# Agent and AgentTool models
 
 ## Agent (table `agent`)
 
-| Field | Type | Default / constraint |
-|---|---|---|
-| `owner_id` | UUID | FK `user.id`, indexed |
-| `name`, `slug`, `description`, `system_prompt` | str | required |
-| `model_provider`, `model_name` | str | required |
-| `model_params` | JSON dict | `{}`, not null |
-| `citation_mode` | `CitationMode` | `required` |
-| `max_delegation_depth` | int | `3` |
-| `voice_config` | JSON dict or None | optional |
-| `is_active` | bool | `True` |
-| `version` | int | `1` |
+Belongs to exactly one app (`app_id`, indexed). Unique `(app_id, slug)`.
 
-Unique: `(owner_id, slug)`. A slug is unique per owner, not globally.
-
-## AgentLink (table `agent_link`)
-
-| Field | Type | Default / constraint |
-|---|---|---|
-| `source_agent_id`, `target_agent_id` | UUID | FK `agent.id`, both indexed |
-| `link_type` | `LinkType` | `delegate` |
-| `tool_name_override` | str or None | optional |
-| `instructions` | str or None | optional |
-| `is_active` | bool | `True` |
-
-Constraints: unique `(source_agent_id, target_agent_id)`; check `source_agent_id <> target_agent_id` (no self-links).
+| Field | Notes |
+|---|---|
+| `name`, `slug`, `description`, `instructions` | `description` is what the orchestrator routes on |
+| `tone` | personality text, default `""` |
+| `languages` | JSON list, default `["en-IN"]` |
+| `voice` | JSON, default `bulbul:v4-flash` + `simran_en_customer`; validated by [schemas_sarvam_config](/doc/feature/schemas_sarvam_config.md) |
+| `model_name` | default `sarvam-105b-conversations` (see [core_constants](/doc/feature/core_constants.md)) |
+| `model_params` | JSON, validated against Sarvam kwargs |
+| `is_orchestrator`, `is_active` | partial unique index: one active orchestrator per app |
+| `source_template_id` | nullable FK to `prompt_template`, `ON DELETE SET NULL` |
+| `version` | bumped on edit |
 
 ## AgentTool (table `agent_tool`)
 
-| Field | Type | Constraint |
-|---|---|---|
-| `agent_id` | UUID | PK part, FK `agent.id` |
-| `tool_id` | UUID | PK part, FK `tool.id` |
-| `config_override` | JSON dict or None | optional |
+Composite PK `(agent_id, tool_id)`, optional `config_override`. `tool_id` FKs the unused `tool` table ([models_connector](/doc/feature/models_connector.md)). Not used by any route yet.
 
-Composite primary key `(agent_id, tool_id)`. Inherits no id or timestamps.
+## Removed
 
-## Gotchas
+`AgentLink` (`agent_link`) is gone. Handoff is hub-and-spoke and derived from `is_orchestrator`, so no link table or cycle check exists. The older `owner_id`/`system_prompt` fields described previously are also gone: admins see all agents.
 
-- `AgentTool` FKs have no `ondelete` clause, so deleting an agent or tool that is still referenced will fail at the database.
-- `max_delegation_depth` is stored only. Nothing in this code enforces it yet.
-
-## Related
-
-- [Base model and enums](/doc/feature/models_base_enums.md)
-- [Connector models](/doc/feature/models_connector.md) (defines `tool`)
-- [Conversation models](/doc/feature/models_conversation.md)
-- [User and auth models](/doc/feature/models_user_auth.md)
+Services: [service_agent](/doc/feature/service_agent.md). Migrations: [migrations_alembic](/doc/feature/migrations_alembic.md).
