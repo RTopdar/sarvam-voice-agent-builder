@@ -1,6 +1,7 @@
 import { Box, Drawer, useMediaQuery, type Theme } from "@mui/material";
 import { Suspense, useState } from "react";
 import { Outlet, useLocation } from "react-router";
+import { CommandPalette, usePaletteShortcut } from "../components/CommandPalette";
 import { Sidebar, SidebarContent, useSidebarCollapsed } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
@@ -8,6 +9,8 @@ export function Layout() {
   const [collapsed, toggle] = useSidebarCollapsed();
   const [mobileOpen, setMobileOpen] = useState(false);
   const mobile = useMediaQuery((t: Theme) => t.breakpoints.down("md"));
+  const [palette, setPalette] = useState(false);
+  usePaletteShortcut(palette, setPalette);
   const { pathname } = useLocation();
 
   return (
@@ -17,10 +20,10 @@ export function Layout() {
       </Box>
       {mobile ? (
         <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} slotProps={{ paper: { sx: { width: 240 } } }}>
-          <SidebarContent collapsed={false} onNavigate={() => setMobileOpen(false)} />
+          <SidebarContent collapsed={false} onNavigate={() => setMobileOpen(false)} onSearch={() => { setMobileOpen(false); setPalette(true); }} />
         </Drawer>
       ) : (
-        <Sidebar collapsed={collapsed} onToggle={toggle} />
+        <Sidebar collapsed={collapsed} onToggle={toggle} onSearch={() => setPalette(true)} />
       )}
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <TopBar pathname={pathname} onMenu={mobile ? () => setMobileOpen(true) : undefined} />
@@ -30,6 +33,7 @@ export function Layout() {
           </Suspense>
         </Box>
       </Box>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} />
     </Box>
   );
 }

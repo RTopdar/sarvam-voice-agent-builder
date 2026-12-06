@@ -13,6 +13,7 @@ import { logout } from "../features/auth/authApi";
 import { useAppDispatch, useAppSelector } from "./hooks";
 import { ThemeToggle } from "./ThemeToggle";
 
+const SHORTCUT = /Mac/i.test(navigator.platform) ? "⌘ K" : "Ctrl K";
 export const SIDEBAR_KEY = "vap.sidebar";
 const GROUPS: { label: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
   { label: "Build", items: [
@@ -69,7 +70,7 @@ export function SidebarContent({ collapsed, onToggle, onSearch, onNavigate }: {
           <ButtonBase onClick={onSearch} aria-label="Search or jump to" aria-keyshortcuts="Control+K Meta+K"
             sx={{ height: 32, px: collapsed ? 0 : 2, gap: 2, justifyContent: collapsed ? "center" : "flex-start", borderRadius: "6px", border: "1px solid var(--vap-border)", color: "text.secondary", fontSize: 13 }}>
             <Search fontSize="small" />
-            {!collapsed && <><Box sx={{ flex: 1, textAlign: "left" }}>Search or jump to...</Box><Kbd>Ctrl K</Kbd></>}
+            {!collapsed && <><Box sx={{ flex: 1, textAlign: "left" }}>Search or jump to...</Box><Kbd>{SHORTCUT}</Kbd></>}
           </ButtonBase>
         </Tooltip>
       )}
