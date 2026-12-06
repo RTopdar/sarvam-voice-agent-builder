@@ -133,3 +133,35 @@ async def test_lifespan_continues_when_warm_fails_or_times_out(
     app = main.create_app(get_settings())
     async with app.router.lifespan_context(app):
         pass
+
+
+async def test_preview_503_when_encoder_lock_held(
+    client: AsyncClient,
+    admin_headers: dict,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = await _app(session)
+    monkeypatch.setattr(prompt_service, "_encoder_cache", None)
+    monkeypatch.setattr(prompt_service, "ENCODER_LOCK_TIMEOUT_S", 0.05)
+    assert prompt_service._encoder_lock.acquire(timeout=1)
+    try:
+        body = {"app_id": str(app.id), "instructions": "Help.", "tone": "Warm."}
+        res = await client.post(URL, json=body, headers=admin_headers)
+    finally:
+        prompt_service._encoder_lock.release()
+    assert res.status_code == 503
+
+
+async def test_build_preview_times_out_to_503(
+    client: AsyncClient,
+    admin_headers: dict,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = await _app(session)
+    monkeypatch.setattr(prompt_service, "REQUEST_TOKENIZER_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(prompt_service, "compose_static_layers", lambda *_a: time.sleep(0.3) or [])
+    body = {"app_id": str(app.id), "instructions": "Help.", "tone": "Warm."}
+    res = await client.post(URL, json=body, headers=admin_headers)
+    assert res.status_code == 503
