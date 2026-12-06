@@ -1,7 +1,8 @@
 import { Alert, Box, Paper, Typography } from "@mui/material";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { errorMessage } from "../../lib/apiError";
+import type { PromptPreview } from "../../types/api";
 import { usePreviewPromptMutation } from "./promptApi";
 
 interface Props {
@@ -13,10 +14,17 @@ interface Props {
 export function TokenMeter({ appId, instructions, tone }: Props) {
   const dInstructions = useDebouncedValue(instructions, 400);
   const dTone = useDebouncedValue(tone, 400);
-  const [preview, { data, error, isLoading }] = usePreviewPromptMutation();
+  const [preview] = usePreviewPromptMutation();
+  const [{ data, error }, setResult] = useState<{ data?: PromptPreview; error?: unknown }>({});
+  const latest = useRef(0);
 
+  // Request counter: only the newest request may write, and the last good count stays while a new one loads.
   useEffect(() => {
-    void preview({ app_id: appId, instructions: dInstructions, tone: dTone });
+    const id = ++latest.current;
+    preview({ app_id: appId, instructions: dInstructions, tone: dTone })
+      .unwrap()
+      .then((d) => { if (id === latest.current) setResult({ data: d }); })
+      .catch((e: unknown) => { if (id === latest.current) setResult({ error: e }); });
   }, [preview, appId, dInstructions, dTone]);
 
   return (
@@ -39,7 +47,7 @@ export function TokenMeter({ appId, instructions, tone }: Props) {
           <Typography variant="caption" color="text.secondary">estimate (tiktoken {data.encoding})</Typography>
         </>
       ) : (
-        <Typography variant="body2" color="text.secondary">{isLoading ? "Counting..." : "-"}</Typography>
+        <Typography variant="body2" color="text.secondary">Counting...</Typography>
       )}
     </Paper>
   );

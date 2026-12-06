@@ -68,6 +68,7 @@ export interface AgentCreate {
   voice: VoiceConfig;
   model_name: string;
   model_params: ModelParams;
+  is_orchestrator?: boolean;
   instructions_template_id?: string | null;
   tone_template_id?: string | null;
 }

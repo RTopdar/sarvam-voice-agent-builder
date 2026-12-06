@@ -31,3 +31,23 @@ it("token meter shows tokenizer unavailable", async () => {
   render(ui("a"));
   expect(await screen.findByText("Tokenizer unavailable")).toBeInTheDocument();
 });
+
+it("token meter ignores an earlier slow response that arrives late", async () => {
+  let n = 0;
+  const reply = (total: number) => json({ ...preview, total_tokens: total, layers: [{ name: "agent", text_chars: 1, tokens: total }] });
+  stubApi({
+    "POST /admin/prompt-preview": async () => {
+      if (n++ === 0) { await new Promise((r) => setTimeout(r, 900)); return reply(111); }
+      return reply(222);
+    },
+  });
+  const s = makeStore();
+  const view = (i: string) => <Provider store={s}><TokenMeter appId="a1" instructions={i} tone="" /></Provider>;
+  const { rerender } = render(view("a"));
+  await new Promise((r) => setTimeout(r, 100));
+  rerender(view("b"));
+  await screen.findAllByText("222", {}, { timeout: 2000 });
+  await new Promise((r) => setTimeout(r, 1000));
+  expect(screen.queryByText("111")).toBeNull();
+  expect(screen.getAllByText("222").length).toBeGreaterThan(0);
+});

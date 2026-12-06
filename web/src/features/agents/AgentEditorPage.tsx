@@ -8,9 +8,11 @@ import { ConfirmDialog } from "../../lib/ConfirmDialog";
 import { applyServerError, errorMessage } from "../../lib/apiError";
 import type { Agent, TemplateKind } from "../../types/api";
 import { useGetAppQuery } from "../apps/appsApi";
+import { useListModelsQuery } from "../models/modelsApi";
+import { useListTemplatesQuery } from "../templates/templatesApi";
 import { TokenMeter } from "../prompt/TokenMeter";
 import {
-  AGENT_FIELD_PATHS, agentSchema, emptyAgent, toCreate, toForm, toUpdate, type AgentForm,
+  AGENT_FIELD_PATHS, agentSchema, effortFor, emptyAgent, toCreate, toForm, toUpdate, type AgentForm,
 } from "./agentSchema";
 import {
   useCreateAgentMutation, useDeactivateAgentMutation, useGetAgentQuery, useSwitchOrchestratorMutation, useUpdateAgentMutation,
@@ -39,7 +41,9 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
   const [message, setMessage] = useState<{ severity: "error" | "success"; text: string } | null>(null);
   const [confirm, setConfirm] = useState<"orchestrator" | "deactivate" | null>(null);
 
-  const { control, handleSubmit, setError, setValue, formState } = useForm<AgentForm>({
+  const models = useListModelsQuery().data;
+  const templates = useListTemplatesQuery().data;
+  const { control, handleSubmit, setError, setValue, getValues, formState } = useForm<AgentForm>({
     resolver: zodResolver(agentSchema),
     defaultValues: agent ? toForm(agent) : emptyAgent,
   });
@@ -47,9 +51,12 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
 
   const onSubmit = async (values: AgentForm) => {
     setMessage(null);
+    const chosen = models?.find((m) => m.id === values.model_name);
+    const reasoning = !chosen || !!chosen.reasoning; // only a known non-reasoning model forbids the effort
+    const bodyOf = (id: string) => templates?.find((t) => t.id === id)?.body;
     const res = isNew
-      ? await create({ appId, body: toCreate(values) })
-      : await update({ id: agent.id, body: toUpdate(values) });
+      ? await create({ appId, body: toCreate(values, reasoning, bodyOf) })
+      : await update({ id: agent.id, body: toUpdate(values, reasoning) });
     if (res.error) {
       const rest = applyServerError(res.error, setError, (p) => AGENT_FIELD_PATHS.has(p), "slug");
       return setMessage(rest ? { severity: "error", text: rest } : null);
@@ -94,7 +101,10 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
           if (m !== "bulbul:v4-flash") { setValue("voice.pitch", null); setValue("voice.loudness", null); }
         }} />
         <Divider />
-        <ModelSection control={control} setModel={(id) => setValue("model_name", id, { shouldDirty: true, shouldValidate: true })} />
+        <ModelSection control={control} setModel={(id) => {
+          setValue("model_name", id, { shouldDirty: true, shouldValidate: true });
+          setValue("model_params.reasoning_effort", effortFor(models?.find((m) => m.id === id), getValues("model_params.reasoning_effort")));
+        }} />
         {formState.errors.model_name && <Alert severity="error">{formState.errors.model_name.message}</Alert>}
         <Box><Button type="submit" variant="contained" disabled={formState.isSubmitting}>Save</Button></Box>
       </Stack>

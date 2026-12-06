@@ -27,7 +27,7 @@ export function ModelPicker({ value, onChange }: Props) {
   return (
     <>
       {models.isError && <Alert severity="warning">Model list unavailable: {errorMessage(models.error)}. Showing the saved model only.</Alert>}
-      {probe.isError && <Alert severity="error" sx={{ my: 1 }}>{errorMessage(probe.error, "Probe failed")}</Alert>}
+      {probe.isError && <Alert severity="error" sx={{ my: 1 }} onClose={() => probe.reset()}>{errorMessage(probe.error, "Probe failed")}</Alert>}
       <Table size="small" aria-label="Models">
         <caption style={{ captionSide: "top", textAlign: "left" }}>Prices are per 1M tokens; latency is measured time to first token.</caption>
         <TableHead>

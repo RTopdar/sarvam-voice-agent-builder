@@ -2,6 +2,7 @@
 export function perMillion(perToken: string | undefined): string {
   if (perToken === undefined) return "-";
   // shortcut: Number is fine for display (<= 2 decimals); never summed, upgrade to a decimal lib if totals are added.
-  const v = (Number(perToken) * 1_000_000).toFixed(2).replace(/\.?0+$/, "");
-  return `₹${v}`;
+  const n = Number(perToken) * 1_000_000;
+  if (n > 0 && n < 0.005) return "<₹0.01";
+  return `₹${n.toFixed(2).replace(/\.?0+$/, "")}`;
 }

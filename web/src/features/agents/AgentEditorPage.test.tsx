@@ -78,3 +78,72 @@ it("deactivating the orchestrator shows the 409 message", async () => {
   await userEvent.click(await screen.findByRole("button", { name: /confirm/i }));
   expect(await screen.findByText("Set another orchestrator first")).toBeInTheDocument();
 });
+
+const opt = (id: string, reasoning: unknown) => ({ id, display_name: id, context_length: 1, supports_tools: true, access: "s", beta: false, reasoning, default_parameters: {}, prices: {}, price_known: false, warnings: [], stale: false });
+const reasoningAgent = { ...agent, model_name: "m-r", model_params: { reasoning_effort: "low" } };
+const catalog = (extra: unknown[]) => ({ ...common, "GET /admin/models": () => json([opt("m-r", { can_disable: true, default_on: false, efforts: ["low"], default_effort: "low" }), opt("m-n", null), ...extra]) });
+
+async function switchAndSave(model: string) {
+  await userEvent.click(await screen.findByRole("radio", { name: `Select ${model}` }));
+  await userEvent.click(screen.getByRole("button", { name: /^save/i }));
+}
+const patchBody = (calls: { key: string; body: string }[]) => JSON.parse(calls.find((c) => c.key === "PATCH /admin/agents/g1")!.body);
+
+it("switching to a non-reasoning model sends no reasoning_effort", async () => {
+  const calls = stubApi({ ...catalog([]), "GET /admin/agents/g1": () => json(reasoningAgent), "PATCH /admin/agents/g1": () => json(agent) });
+  existing();
+  await switchAndSave("m-n");
+  await waitFor(() => expect(patchBody(calls).model_name).toBe("m-n"));
+  expect(patchBody(calls).model_params).not.toHaveProperty("reasoning_effort");
+});
+
+it("switching to a model whose efforts exclude the saved value drops it", async () => {
+  const hi = opt("m-h", { can_disable: true, default_on: false, efforts: ["high"], default_effort: "high" });
+  const calls = stubApi({ ...catalog([hi]), "GET /admin/agents/g1": () => json(reasoningAgent), "PATCH /admin/agents/g1": () => json(agent) });
+  existing();
+  await switchAndSave("m-h");
+  await waitFor(() => expect(patchBody(calls).model_name).toBe("m-h"));
+  expect(patchBody(calls).model_params).not.toHaveProperty("reasoning_effort");
+});
+
+it("create payload includes is_orchestrator when ticked", async () => {
+  const calls = stubApi({ ...common, "POST /admin/apps/a1/agents": () => json(agent, 201) });
+  newAgent();
+  await fill("X", "ok-slug");
+  await userEvent.click(screen.getByLabelText("Make this the orchestrator"));
+  await userEvent.click(screen.getByRole("button", { name: /^save/i }));
+  await waitFor(() => expect(JSON.parse(calls.find((c) => c.key === "POST /admin/apps/a1/agents")!.body).is_orchestrator).toBe(true));
+});
+
+it("edit page has no orchestrator checkbox", async () => {
+  stubApi({ ...common, "GET /admin/agents/g1": () => json(agent) });
+  existing();
+  await screen.findByLabelText(/^Name/);
+  expect(screen.queryByLabelText("Make this the orchestrator")).toBeNull();
+});
+
+async function pickTemplate(extra?: string) {
+  await userEvent.click(await screen.findByRole("button", { name: /start instructions from template/i }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Base" }));
+  if (extra) await userEvent.type(screen.getByLabelText("Instructions"), extra);
+}
+const withTemplate = { ...common, "GET /admin/templates": () => json([{ id: "t1", name: "Base", kind: "instructions", body: "Hello", description: "" }]) };
+const created = (calls: { key: string; body: string }[]) => JSON.parse(calls.find((c) => c.key === "POST /admin/apps/a1/agents")!.body);
+
+it("unedited template text is sent as empty instructions plus template id", async () => {
+  const calls = stubApi({ ...withTemplate, "POST /admin/apps/a1/agents": () => json(agent, 201) });
+  newAgent();
+  await fill("X", "ok-slug");
+  await pickTemplate();
+  await userEvent.click(screen.getByRole("button", { name: /^save/i }));
+  await waitFor(() => expect(created(calls)).toMatchObject({ instructions: "", instructions_template_id: "t1" }));
+});
+
+it("edited template text is sent as is with no template id", async () => {
+  const calls = stubApi({ ...withTemplate, "POST /admin/apps/a1/agents": () => json(agent, 201) });
+  newAgent();
+  await fill("X", "ok-slug");
+  await pickTemplate("!");
+  await userEvent.click(screen.getByRole("button", { name: /^save/i }));
+  await waitFor(() => expect(created(calls)).toMatchObject({ instructions: "Hello!", instructions_template_id: null }));
+});

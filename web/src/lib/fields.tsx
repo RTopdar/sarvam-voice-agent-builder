@@ -6,7 +6,8 @@ type Props<T extends FieldValues> = Omit<TextFieldProps, "name" | "defaultValue"
 /** MUI TextField wired through a Controller, showing the field error (client or server). */
 export function TextInput<T extends FieldValues>({ control, name, ...rest }: Props<T>) {
   const { field, fieldState } = useController({ control, name });
-  return <TextField {...rest} {...field} value={field.value ?? ""} error={!!fieldState.error} helperText={fieldState.error?.message ?? rest.helperText} />;
+  const { ref, ...bound } = field;
+  return <TextField {...rest} {...bound} inputRef={ref} value={field.value ?? ""} error={!!fieldState.error} helperText={fieldState.error?.message ?? rest.helperText} />;
 }
 
 /** Optional number: empty input is null. */

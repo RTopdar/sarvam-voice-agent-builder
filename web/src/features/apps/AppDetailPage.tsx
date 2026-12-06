@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Alert, Button, Chip, CircularProgress, List, ListItem, ListItemText, Paper, Stack, Typography } from "@mui/material";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link as RouterLink, useParams } from "react-router";
 import { applyServerError, errorMessage } from "../../lib/apiError";
@@ -14,12 +14,19 @@ import { LanguageSelect } from "./LanguageSelect";
 function AppForm({ app }: { app: App }) {
   const [update] = useUpdateAppMutation();
   const [message, setMessage] = useState<{ severity: "error" | "success"; text: string } | null>(null);
-  const { control, handleSubmit, setError, formState } = useForm<AppEditForm>({
+  const { control, handleSubmit, setError, reset, formState } = useForm<AppEditForm>({
     resolver: zodResolver(appEditSchema),
     defaultValues: {
       name: app.name, general_instruction: app.general_instruction, default_language: app.default_language, history_window: app.history_window,
     },
   });
+  // Follow server data without clobbering edits typed meanwhile.
+  useEffect(() => {
+    reset(
+      { name: app.name, general_instruction: app.general_instruction, default_language: app.default_language, history_window: app.history_window },
+      { keepDirtyValues: true },
+    );
+  }, [app, reset]);
   const onSubmit = async (body: AppEditForm) => {
     const res = await update({ id: app.id, body });
     if (res.error) {
@@ -55,7 +62,7 @@ export default function AppDetailPage() {
         <Chip color={a.ready ? "success" : "warning"} label={a.ready ? "Ready" : "Not ready"} />
       </Stack>
       {!a.ready && <Alert severity="warning">Not ready: this app has no orchestrator agent. Add an agent and make it the orchestrator.</Alert>}
-      <AppForm key={a.updated_at} app={a} />
+      <AppForm app={a} />
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack direction="row" sx={{ alignItems: "center" }}>
           <Typography variant="h6" component="h2" sx={{ flexGrow: 1 }}>Agents</Typography>
