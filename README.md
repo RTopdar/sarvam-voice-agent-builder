@@ -284,6 +284,7 @@ The web suite has 88 tests at the time of writing (vitest, all passing). The bac
 
 - The `sarvam-105b` and `sarvam-105b-conversations` introductory price ends on 2026-12-31. After that the model picker shows "price unknown" until you add the new price on the Prices page. No successor price is seeded.
 - Rate limiting is per process and in memory (see Security notes).
+- Deploy behind a reverse proxy with `uvicorn vap.main:create_app --factory --proxy-headers --forwarded-allow-ips=<proxy ip>`. Without it every request appears to come from the proxy's IP and shares one rate-limit bucket. List only your proxy's IP, never `*`, or clients can spoof their address.
 
 ## Roadmap
 

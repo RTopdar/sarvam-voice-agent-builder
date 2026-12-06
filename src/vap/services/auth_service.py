@@ -116,10 +116,11 @@ async def logout(session: AsyncSession, settings: Settings, token: str) -> None:
         await session.commit()
 
 
-async def revoke_all_for_user(session: AsyncSession, user_id: UUID) -> None:
+async def revoke_all_for_user(session: AsyncSession, user_id: UUID, *, commit: bool = True) -> None:
     await session.execute(
         update(RefreshToken)  # type: ignore[arg-type]
         .where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))  # type: ignore[union-attr]
         .values(revoked_at=datetime.now(UTC))
     )
-    await session.commit()
+    if commit:
+        await session.commit()

@@ -5,11 +5,14 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from vap.api import rate_limit
 from vap.core import security
 from vap.core.config import Settings, get_settings
 from vap.main import create_app
-from vap.models.user import RefreshToken
+from vap.models.user import RefreshToken, User
+from vap.schemas.user import UserUpdate
 from vap.services import auth_service
+from vap.services.user_service import update_user
 
 REGISTER = "/api/v1/auth/register"
 LOGIN = "/api/v1/auth/login"
@@ -136,3 +139,27 @@ async def test_docs_hidden_in_prod(env: str, expected: int) -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
         assert (await c.get("/docs")).status_code == expected
         assert (await c.get("/openapi.json")).status_code == expected
+
+
+async def test_rate_limit_sweeps_idle_keys(client: AsyncClient) -> None:
+    client._transport.app.state.settings = _settings(rate_limit_enabled=True)  # type: ignore[attr-defined]
+    for i in range(rate_limit.SWEEP_ABOVE + 5):
+        rate_limit._hits[f"/old|10.0.{i}"].append(-1000.0)  # noqa: SLF001
+    await client.post(LOGIN, data={"username": "x@example.com", "password": "wrong-password"})
+    assert len(rate_limit._hits) == 1  # noqa: SLF001
+
+
+async def test_password_change_commits_once(session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    user = User(email="p@example.com", hashed_password="x")  # noqa: S106
+    session.add(user)
+    await session.commit()
+    commits: list[int] = []
+    real_commit = session.commit
+
+    async def counting() -> None:
+        commits.append(1)
+        await real_commit()
+
+    monkeypatch.setattr(session, "commit", counting)
+    await update_user(session, user, UserUpdate(password="another-long-password"))  # noqa: S106
+    assert len(commits) == 1

@@ -18,7 +18,8 @@ Slow down password guessing and sign-up abuse on the two public credential endpo
 - Registration itself is gated separately by `allow_registration` ([core_config](/doc/feature/core_config.md)): 403 when off.
 
 ## Gotchas / decisions
-- `shortcut:` state lives in process memory. With N workers the effective limit is N x 10, a restart clears it, and behind a reverse proxy every request shares the proxy's IP. Move to a shared store and a trusted `X-Forwarded-For` before running more than one process.
+- `shortcut:` state lives in process memory. With N workers the effective limit is N x 10, a restart clears it, and behind a reverse proxy every request shares the proxy's IP. Move to a shared store and a trusted `X-Forwarded-For` before running more than one process. Behind a reverse proxy start uvicorn with `--proxy-headers --forwarded-allow-ips=<proxy ip>` so `request.client.host` is the real client.
+- Idle keys are swept once more than 1000 are tracked, so the dict cannot grow without bound.
 - The probe endpoint is not covered.
 
 ## Related
