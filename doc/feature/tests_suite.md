@@ -13,6 +13,7 @@ status: stable
 Exercises the HTTP API end to end for auth and users, against an in-memory database, with no Postgres or Langfuse needed.
 
 ## Key behaviour / public API
+- `tests/conftest.py` also clears `Settings.model_config["env_file"]` so a developer's `.env` never reaches tests, sets `RATE_LIMIT_ENABLED=false`, and resets the rate limiter between tests. `tests/test_auth_hardening.py` covers password whitespace, registration gate, rate limit, refresh race, password-change revocation, language validation and prod docs hiding.
 - `tests/conftest.py`:
   - Sets `DATABASE_URL=sqlite+aiosqlite:///:memory:`, a 40-char `JWT_SECRET`, and empty Langfuse keys **before** importing app modules.
   - Fixture `client` (async): builds the app with `create_app`, creates an engine, and replaces its pool with `StaticPool` so all sessions share one connection. Runs `SQLModel.metadata.create_all`. Sets `app.state.session_factory` and `app.state.langfuse = None`. Yields an `httpx.AsyncClient` over `ASGITransport`.

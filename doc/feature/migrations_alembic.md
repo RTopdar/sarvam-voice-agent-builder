@@ -36,8 +36,9 @@ Versions the schema defined by the SQLModel tables. `migrations/env.py` runs mig
 | `c3d5e7f9a1b2` | `94a389768a79` | `agent.source_template_id` FK becomes `ON DELETE SET NULL`. |
 | `d4e6f8a0b2c3` | `c3d5e7f9a1b2` | Partial unique index: one active orchestrator per app. |
 | `a0474f6e25ee` | `d4e6f8a0b2c3` | Adds `latency_sample` with `(model_id, created_at)` index. |
+| `29fc7982a0dc` | `a0474f6e25ee` | Adds `ix_latency_sample_created_at`; renames enum types `stage` to `latency_stage` and `samplesource` to `latency_source` with `ALTER TYPE ... RENAME TO` (no data touched, reversible). |
 
-Head is `a0474f6e25ee`. Schema now has 14 tables (see [models_base_enums](/doc/feature/models_base_enums.md) and per-model docs).
+Head is `29fc7982a0dc`. Schema now has 14 tables (see [models_base_enums](/doc/feature/models_base_enums.md) and per-model docs).
 
 ## Common commands
 

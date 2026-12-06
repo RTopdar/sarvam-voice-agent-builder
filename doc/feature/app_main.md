@@ -24,7 +24,7 @@ uvicorn vap.main:create_app --factory
 3. Defines a `lifespan` that:
    - Startup: creates the engine (`make_engine(settings.database_url)`), stores `settings`, `engine`, `session_factory` and `langfuse` (from `init_tracing(settings)`) on `app.state`, and logs `app.started`.
    - Shutdown: `shutdown_tracing(app.state.langfuse)`, `engine.dispose()`, logs `app.stopped`.
-4. Creates `FastAPI(title="Voice Agent Platform", lifespan=lifespan)`.
+4. Creates `FastAPI(title="Voice Agent Platform", lifespan=lifespan)`. When `settings.env == "prod"`, `docs_url`, `redoc_url` and `openapi_url` are `None`, so no interactive docs or schema are served.
 5. Adds `RequestContextMiddleware` (see [middleware](/doc/feature/api_middleware.md)).
 6. Includes `api_router` (`/api/v1`, see [user routes](/doc/feature/api_routes_users.md) for the router contents).
 7. Registers `GET /health`.

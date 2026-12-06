@@ -24,8 +24,7 @@ changing user profile fields after registration.
 ## Gotchas / decisions
 - Relies on `UserUpdate` to limit the allowed keys. Any new field added to that schema
   would be copied onto the model automatically, so the schema is the access-control list.
-- Does not revoke existing refresh tokens after a password change. Sessions stay valid until
-  they expire or are logged out.
+- A password change hashes in a worker thread and then calls `revoke_all_for_user`, so every refresh token is revoked. Access tokens stay valid until their short TTL ends.
 - Does not check `is_active`; the caller (the route) is responsible for authorisation.
 - An explicit `full_name: null` is written as NULL, since the field is set.
 

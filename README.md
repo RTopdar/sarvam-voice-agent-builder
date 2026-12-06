@@ -16,6 +16,7 @@ A voice agent builder for Indian call centres and BPO teams, built on [Sarvam AI
 - [Project layout](#project-layout)
 - [Testing](#testing)
 - [Security notes](#security-notes)
+- [Known limits](#known-limits)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
@@ -25,8 +26,8 @@ A voice agent builder for Indian call centres and BPO teams, built on [Sarvam AI
 | Area | Status | Notes |
 |---|---|---|
 | Auth and users | Built | Register, login, refresh (rotating) and logout. Access token 15 min, refresh token 7 days |
-| Apps, agents, prompt templates | Built | CRUD behind admin auth. Agents belong to one app. One orchestrator per app. Templates are copied into agents, and agents are versioned on edit |
-| Agent config validated against Sarvam | Built | `model_params` (temperature, top_p, max_tokens, reasoning_effort) and voice (`bulbul:v4-flash` or `bulbul:v3`, speaker per model) are checked at the API |
+| Apps, agents, prompt templates | Built | CRUD behind admin auth. Agents belong to one app. One orchestrator per app. Templates are copied into agents. An agent's `version` increments only when instructions, tone, model, model parameters, languages or voice change |
+| Agent config validated against the documented Sarvam schema (offline) | Built | `model_params` (temperature, top_p, max_tokens, reasoning_effort) and voice (`bulbul:v4-flash` or `bulbul:v3`, speaker per model) are checked at the API. Nothing is sent to Sarvam to check them; `scripts/live_check_sarvam.py` is an opt-in live check |
 | Prompt composition and token meter | Built | Layers are counted with tiktoken `o200k_base`. Shown as an estimate, not a bill |
 | Rupee price table | Built | Seeded from the Sarvam pricing page (ex-GST), admin-editable, with dated price windows |
 | Live Sarvam model catalog | Built | Fetched from Sarvam `/v2/models` with a TTL cache. Chat models that support tools, joined with prices. Models without a price show "price unknown" |
@@ -151,16 +152,16 @@ npm run dev                               # http://localhost:5173, proxies /api 
 
 ## Measured, not advertised
 
-The latency probe (`POST /api/v1/admin/latency/probe`) sends streamed requests to a chosen model, sequentially, one probe at a time per process. It records time to first token (TTFT), total time and whether the run produced content. Results are stored as samples and summarised as p50, p90 and p95. The dashboard flags a stage when its p90 is over `RESPONSE_GAP_BUDGET_MS` (default 1000 ms). The end-to-end response gap is the number the product is judged on, and it is still to be measured once voice exists.
+The latency probe (`POST /api/v1/admin/latency/probe`) sends streamed requests to a chosen model, sequentially, one probe at a time per process. It records time to first token (TTFT), total time and whether the run produced content. Results are stored as samples and summarised as p50, p90 and p95. The dashboard flags only the end-to-end (`e2e`) stage when its p90 is over `RESPONSE_GAP_BUDGET_MS` (default 1000 ms). The end-to-end response gap is the number the product is judged on, and it is still to be measured once voice exists.
 
-One real probe run has been recorded so far. It was a single small run on a development machine, 3 calls per model:
+One live probe run has been verified on a development machine. Streamed usage arrives on a trailing empty-content chunk, so tokens per second are reported:
 
-| Model | Runs | Content returned | TTFT p50 | Total p50 |
-|---|---|---|---|---|
-| `sarvam-105b-conversations` | 3 | 3 of 3 | 344 ms | 743 ms |
-| `sarvam-105b` (reasoning model) | 3 | 1 of 3 | 550 ms | 554 ms |
+| Model | Tokens per second | TTFT p50 |
+|---|---|---|
+| `sarvam-105b-conversations` | about 418 | 289 ms |
+| `sarvam-105b` (reasoning model) | about 254 | 1165 ms |
 
-The two failed `sarvam-105b` calls returned no content within the probe's token cap, so its p50 rests on one sample. Tokens per second were not reported, because the usage fields that feed it did not arrive on the streamed responses in that run. These figures will change with load, network and time of day. Treat them as a starting point, not a benchmark.
+The reasoning model took about four times longer to reach the first spoken word. These figures come from one small run and will change with load, network and time of day. Treat them as a starting point, not a benchmark.
 
 ## Configuration
 
@@ -171,7 +172,9 @@ Settings are read from `.env`, which is copied from `.env.example`. Never commit
 | `ENV` | `dev` | `dev` or `prod`. Prod logs JSON; dev logs to the console |
 | `LOG_LEVEL` | `INFO` | structlog level |
 | `DATABASE_URL` | `postgresql+asyncpg://vap:vap@localhost:5436/vap` | Postgres connection (matches `docker-compose.yml`) |
-| `JWT_SECRET` | placeholder | Required. At least 32 characters. Replace it with a random value |
+| `JWT_SECRET` | empty | Required. At least 32 characters; values containing `change-me` are rejected. `scripts/dev.sh` generates one, or use `openssl rand -hex 32` |
+| `ALLOW_REGISTRATION` | on in `dev`, off in `prod` | Set to `true` or `false` to override. When off, `POST /auth/register` returns 403 |
+| `RATE_LIMIT_ENABLED` | `true` | Per-IP limit of 10 requests a minute on `/auth/login` and `/auth/register` (429 beyond it). In memory, single process |
 | `ACCESS_TOKEN_TTL_MIN` | `15` | Access token lifetime, minutes |
 | `REFRESH_TOKEN_TTL_DAYS` | `7` | Refresh token lifetime, days |
 | `SARVAM_API_KEY` | empty | Sarvam subscription key. Secret, never logged. Needed for latency probes (503 without it). The model list is public |
@@ -196,10 +199,10 @@ Routes are under `/api/v1`, except `/health` at the root. Admin routes require a
 | GET, POST | `/admin/templates` | List or create prompt templates | Admin |
 | GET, PATCH, DELETE | `/admin/templates/{template_id}` | Read, update or delete a template | Admin |
 | GET, POST | `/admin/apps` | List or create apps | Admin |
-| GET, PATCH, DELETE | `/admin/apps/{app_id}` | Read, update or delete an app | Admin |
+| GET, PATCH, DELETE | `/admin/apps/{app_id}` | Read, update or deactivate an app (soft delete, no reactivate) | Admin |
 | GET, POST | `/admin/apps/{app_id}/agents` | List or create agents in an app | Admin |
 | POST | `/admin/apps/{app_id}/orchestrator` | Set the app's orchestrator agent | Admin |
-| GET, PATCH, DELETE | `/admin/agents/{agent_id}` | Read, update or delete an agent | Admin |
+| GET, PATCH, DELETE | `/admin/agents/{agent_id}` | Read, update or deactivate an agent (soft delete, no reactivate) | Admin |
 | POST | `/admin/prompt-preview` | Compose the prompt and return the token estimate | Admin |
 | GET, POST | `/admin/prices` | List or add price rows | Admin |
 | PATCH | `/admin/prices/{price_id}` | Edit a price row | Admin |
@@ -261,16 +264,22 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<printed by dev.sh>' uv run python
 
 `smoke.py` also reads `BASE_URL` (default `http://localhost:8000`). It creates a temporary app, agents and template, checks the orchestrator switch, prompt preview, model list and prices, and checks that a non-admin user gets 403 on admin routes. It then deactivates what it created. Set `SMOKE_LIVE_PROBE=1` to add a live latency probe, which needs `SARVAM_API_KEY` on the server. `make smoke` runs the same script.
 
-The web suite has 81 tests at the time of writing (vitest, all passing). The backend suite runs on in-memory SQLite, so Postgres is needed only to run the app itself.
+The web suite has 88 tests at the time of writing (vitest, all passing). The backend suite runs on in-memory SQLite, so Postgres is needed only to run the app itself.
 
 ## Security notes
 
 - **Admin is a superuser.** `is_superuser` grants full access to every app, agent, price and latency record. Give it only to people who should have that.
-- **Open registration is on.** `POST /auth/register` creates non-admin users without review. Review or gate it before the service is exposed beyond your own machine.
-- **Set a real `JWT_SECRET`.** The app refuses secrets shorter than 32 characters, but the placeholder in `.env.example` must still be replaced. `scripts/dev.sh` generates one for you.
+- **Registration is gated by `ALLOW_REGISTRATION`.** It defaults to on in `dev` and off in `prod`. When on, `POST /auth/register` creates non-admin users without review.
+- **Set a real `JWT_SECRET`.** The app refuses secrets shorter than 32 characters and any containing `change-me`. `.env.example` leaves it blank; `scripts/dev.sh` generates one and sets `.env` to mode 600.
 - **Tokens live in browser localStorage.** This is a deliberate trade-off for an internal admin tool. It means any script running in the admin page could read them, so do not serve the UI on untrusted origins.
-- **No rate limiting yet.** Login and the probe endpoint can be hammered. Add limits before public exposure.
+- **Rate limiting is minimal.** `/auth/login` and `/auth/register` allow 10 requests a minute per IP, kept in process memory. It does not cover the probe endpoint, resets on restart, and sees only the proxy's IP behind a reverse proxy.
+- **Prod serves no `/docs`, `/redoc` or `/openapi.json`.**
 - Secrets are not written to config JSON, logs or API responses. Probe errors are logged by exception class only.
+
+## Known limits
+
+- The `sarvam-105b` and `sarvam-105b-conversations` introductory price ends on 2026-12-31. After that the model picker shows "price unknown" until you add the new price on the Prices page. No successor price is seeded.
+- Rate limiting is per process and in memory (see Security notes).
 
 ## Roadmap
 
@@ -299,4 +308,4 @@ Before you claim a change is done, run `uv run ruff check . && uv run pyright &&
 
 ## License
 
-License: not yet chosen.
+MIT. See [`LICENSE`](LICENSE).

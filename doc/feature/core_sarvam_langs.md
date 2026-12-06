@@ -9,4 +9,4 @@ status: stable
 
 # Sarvam supported languages
 
-`SUPPORTED_LANGUAGE_CODES`: `en-IN`, `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN`, `od-IN`, `as-IN`. Validated in the app and agent schemas. The UI picker is [web_apps](/doc/feature/web_apps.md).
+`SUPPORTED_LANGUAGE_CODES`: `en-IN`, `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN`, `od-IN`, `as-IN`. `check_language` and the `SupportedLanguage` type validate agent `languages`, app `default_language` and user `preferred_language`. The UI picker is [web_apps](/doc/feature/web_apps.md).

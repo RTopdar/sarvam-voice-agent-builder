@@ -17,7 +17,8 @@ token endpoints. Request models validate input at the API boundary before servic
 - `StrictModel` (`src/vap/schemas/base.py`) is the base for every payload: `extra="forbid"`
   (unknown fields are rejected), `str_strip_whitespace=True` (strings trimmed),
   `strict=True` (no type coercion).
-- `Password`: string, 8 to 128 characters.
+- `Password`: string, 8 to 128 characters, with `strip_whitespace=False` so a password is kept exactly as typed (the base model would otherwise trim it).
+- `UserUpdate.preferred_language` is checked against the supported language list.
 - `Email`: pydantic `EmailStr` followed by `str.lower`, so the stored/compared form is lowercase.
 - `UserCreate`: `email`, `password`, optional `full_name` (1 to 200 chars).
 - `UserUpdate`: optional `full_name` and `password`. A model validator rejects a body where no

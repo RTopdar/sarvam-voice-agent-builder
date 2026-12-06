@@ -16,8 +16,8 @@ Account registration and token lifecycle. Logic lives in `auth_service`; these r
 
 | Method | Path | Body / form | Success | Errors |
 |--------|------|-------------|---------|--------|
-| POST | `/api/v1/auth/register` | `UserCreate` JSON | 201, `UserRead` | 409 `Email already registered` (on `EmailTaken`) |
-| POST | `/api/v1/auth/login` | OAuth2 password form (`username`, `password`) | 200, `TokenPair` | 401 with `WWW-Authenticate: Bearer` (on `AuthError`, message is the error text) |
+| POST | `/api/v1/auth/register` | `UserCreate` JSON | 201, `UserRead` | 403 `Registration is disabled` (`allow_registration` false), 409 `Email already registered` (on `EmailTaken`), 429 (rate limit) |
+| POST | `/api/v1/auth/login` | OAuth2 password form (`username`, `password`) | 200, `TokenPair` | 401 with `WWW-Authenticate: Bearer` (on `AuthError`, message is the error text), 429 (rate limit) |
 | POST | `/api/v1/auth/refresh` | `RefreshRequest` JSON (`refresh_token`) | 200, `TokenPair` | 401 with `WWW-Authenticate: Bearer` (on `AuthError`) |
 | POST | `/api/v1/auth/logout` | `RefreshRequest` JSON | 204, no body | No `AuthError` mapping in this route; any error raised by `auth_service.logout` propagates |
 

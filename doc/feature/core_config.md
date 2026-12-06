@@ -18,7 +18,9 @@ Single source of runtime configuration. A pydantic-settings `Settings` class rea
   - `env`: `"dev"` | `"prod"` (default `dev`).
   - `log_level`: `DEBUG|INFO|WARNING|ERROR` (default `INFO`).
   - `database_url`: required, no default.
-  - `jwt_secret`: `SecretStr`, min length 32, required.
+  - `jwt_secret`: `SecretStr`, min length 32, required. A validator rejects any value containing `change-me` (the old `.env.example` placeholder); `.env.example` now leaves it blank.
+  - `allow_registration` (env `ALLOW_REGISTRATION`): default true when `env=dev`, false when `env=prod`, set by a before-validator unless given explicitly. `/auth/register` returns 403 when false.
+  - `rate_limit_enabled` (env `RATE_LIMIT_ENABLED`, default true): per-IP limit on `/auth/login` and `/auth/register`, see [api_rate_limit](/doc/feature/api_rate_limit.md). Tests set it false.
   - `access_token_ttl_min` (default 15, must be > 0), `refresh_token_ttl_days` (default 7, must be > 0).
   - `langfuse_host` (default `http://localhost:3000`), `langfuse_public_key` / `langfuse_secret_key` (`SecretStr | None`, default `None`).
 - Property `langfuse_enabled`: True only when both Langfuse keys are non-empty.

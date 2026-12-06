@@ -71,6 +71,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [api_deps](/doc/feature/api_deps.md) — session, settings, current user
 - [api_middleware](/doc/feature/api_middleware.md) — request id, logs, Langfuse span
 - [api_routes_auth](/doc/feature/api_routes_auth.md) — /api/v1/auth
+- [api_rate_limit](/doc/feature/api_rate_limit.md) — per-IP limit on login/register
 - [api_routes_users](/doc/feature/api_routes_users.md) — /api/v1/users
 - [api_routes_admin](/doc/feature/api_routes_admin.md) — /api/v1/admin (superuser only)
 - [app_main](/doc/feature/app_main.md) — create_app factory + /health
@@ -90,6 +91,8 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [script_dev](/doc/feature/script_dev.md) — scripts/dev.sh
 - [script_test](/doc/feature/script_test.md) — scripts/test.sh
 - [script_smoke](/doc/feature/script_smoke.md) — scripts/smoke.py
+- [script_live_check_sarvam](/doc/feature/script_live_check_sarvam.md) — scripts/live_check_sarvam.py (opt-in live Sarvam check)
+- [infra_ci](/doc/feature/infra_ci.md) — GitHub Actions CI
 - [script_check_line_cap](/doc/feature/script_check_line_cap.md) — scripts/check_line_cap.sh
 - [makefile_targets](/doc/feature/makefile_targets.md) — Makefile
 - [tests_suite](/doc/feature/tests_suite.md) — pytest suite
