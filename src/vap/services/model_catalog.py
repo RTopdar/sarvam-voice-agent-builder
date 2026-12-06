@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vap.core.config import Settings
 from vap.models.enums import PriceUnit
-from vap.schemas.models_catalog import ModelInfo, ModelOption
+from vap.schemas.models_catalog import ModelInfo, ModelOption, ReasoningRead
 from vap.services.price_service import active_prices
 
 log = structlog.get_logger()
@@ -33,7 +33,7 @@ class CatalogResult:
 
 
 def _parse(payload: object) -> list[ModelInfo]:
-    entries = payload["data"] if isinstance(payload, dict) else None
+    entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
         raise ValueError("unexpected catalog shape")
     models: list[ModelInfo] = []
@@ -46,6 +46,8 @@ def _parse(payload: object) -> list[ModelInfo]:
             models.append(ModelInfo.model_validate(entry))
         except ValidationError:
             log.warning("model_catalog.entry_skipped", model_id=str(entry.get("id")))
+    if not models:
+        raise ValueError("no usable chat models")
     return models
 
 
@@ -113,7 +115,12 @@ async def list_options(
         prices = await active_prices(session, model.id, today, settings.sarvam_plan_tier)
         options.append(
             ModelOption(
-                **model.model_dump(),
+                **model.model_dump(exclude={"reasoning"}),
+                reasoning=(
+                    ReasoningRead.model_validate(model.reasoning.model_dump())
+                    if model.reasoning
+                    else None
+                ),
                 prices=prices,
                 price_known=PriceUnit.token_in in prices and PriceUnit.token_out in prices,
                 warnings=_warnings(model),

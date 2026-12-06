@@ -1,8 +1,10 @@
 from decimal import Decimal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, Strict
 
 from vap.models.enums import PriceUnit
+from vap.schemas.base import StrictModel
 
 
 class ReasoningInfo(BaseModel):
@@ -29,10 +31,23 @@ class ModelInfo(BaseModel):
     default_parameters: dict[str, object] = Field(default_factory=dict)
 
 
-class ModelOption(ModelInfo):
-    model_config = ConfigDict(extra="forbid")
+class ReasoningRead(StrictModel):
+    can_disable: bool | None
+    default_on: bool | None
+    efforts: list[str]
+    default_effort: str | None
 
-    prices: dict[PriceUnit, Decimal]
+
+class ModelOption(StrictModel):
+    id: str
+    display_name: str
+    context_length: int | None
+    supports_tools: bool
+    access: str
+    beta: bool
+    reasoning: ReasoningRead | None
+    default_parameters: dict[str, object]
+    prices: dict[Annotated[PriceUnit, Strict(False)], Annotated[Decimal, Strict(False)]]
     price_known: bool
     warnings: list[str]
     stale: bool

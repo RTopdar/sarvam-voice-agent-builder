@@ -159,3 +159,26 @@ async def test_models_route_admin_only(
     assert r.status_code == 200
     assert len(r.json()) == 4
     assert r.json()[0]["stale"] is False
+
+
+@pytest.mark.parametrize("body", [{"object": "list"}, [], "x", None])
+async def test_payload_without_data_treated_as_failure(body: object) -> None:
+    with pytest.raises(CatalogUnavailable):
+        await make(Upstream(body=body)).get()
+    up = Upstream()
+    catalog = make(up)
+    await catalog.get()
+    up.body = body
+    assert (await catalog.get(refresh=True)).stale is True
+
+
+async def test_all_entries_malformed_does_not_overwrite_good_cache() -> None:
+    up = Upstream()
+    catalog = make(up)
+    await catalog.get()
+    up.body = {"data": [{"type": "chat", "supports_tools": True}]}  # no id
+    result = await catalog.get(refresh=True)
+    assert result.stale is True
+    assert len(result.models) == 4
+    with pytest.raises(CatalogUnavailable):
+        await make(Upstream(body=up.body)).get()

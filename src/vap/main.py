@@ -20,6 +20,7 @@ from vap.services.prompt_service import TokenizerUnavailable, warm_encoder
 log = structlog.get_logger()
 
 TOKENIZER_WARM_TIMEOUT_S = 10
+SARVAM_HTTP_TIMEOUT_S = 5
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -33,7 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
         app.state.langfuse = await init_tracing(settings)
-        http_client = httpx.AsyncClient(timeout=5)
+        http_client = httpx.AsyncClient(timeout=SARVAM_HTTP_TIMEOUT_S)
         app.state.model_catalog = ModelCatalog(http_client)
         try:
             # on timeout the worker thread may keep running in the background; acceptable
@@ -42,9 +43,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("tokenizer.warm_failed", error=type(exc).__name__)
         log.info("app.started", env=settings.env)
         yield
-        await http_client.aclose()
-        await shutdown_tracing(app.state.langfuse)
-        await engine.dispose()
+        try:
+            await http_client.aclose()
+        finally:
+            try:
+                await shutdown_tracing(app.state.langfuse)
+            finally:
+                await engine.dispose()
         log.info("app.stopped")
 
     app = FastAPI(title="Voice Agent Platform", lifespan=lifespan)
