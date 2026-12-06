@@ -174,7 +174,7 @@ V3_VOICE = {"model": "bulbul:v3", "speaker": "shubh"}
 
 async def test_patch_voice_full_replacement_ok(client: AsyncClient, admin_headers: dict, app_id: str) -> None:
     agent = (await _post(client, admin_headers, app_id)).json()
-    voice = {"model": "bulbul:v4-flash", "speaker": "other_en_voice", "pitch": 0.1}
+    voice = {"model": "bulbul:v4-flash", "speaker": "simran_en_sales", "pitch": 0.1}
     r = await _patch(client, admin_headers, agent["id"], voice=voice)
     assert r.status_code == 200
     assert r.json()["voice"] == voice

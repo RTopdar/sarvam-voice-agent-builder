@@ -9,6 +9,7 @@ from vap.api.v1 import (
     admin_prices,
     admin_prompt,
     admin_templates,
+    admin_voices,
 )
 
 admin_router = APIRouter(prefix="/admin", dependencies=[Depends(require_superuser)])
@@ -19,3 +20,4 @@ admin_router.include_router(admin_prompt.router)
 admin_router.include_router(admin_prices.router)
 admin_router.include_router(admin_models.router)
 admin_router.include_router(admin_latency.router)
+admin_router.include_router(admin_voices.router)

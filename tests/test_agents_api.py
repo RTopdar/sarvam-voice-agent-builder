@@ -194,7 +194,7 @@ async def test_non_admin_403_on_agents_routes(client: AsyncClient, user_headers:
         ("model_name", "other-model"),
         ("model_params", {"temperature": 0.2}),
         ("languages", ["hi-IN"]),
-        ("voice", {"model": "bulbul:v4-flash", "speaker": "other_en_voice"}),
+        ("voice", {"model": "bulbul:v4-flash", "speaker": "simran_en_sales"}),
     ],
 )
 async def test_version_bumps_for_each_versioned_field(

@@ -3,6 +3,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
+from vap.core.sarvam_voices import is_known_speaker
 from vap.schemas.base import StrictModel
 
 _V4_SPEAKER = re.compile(r"^[a-z]+_[a-z]{2,4}_[a-z]+$")
@@ -30,6 +31,8 @@ class VoiceConfig(StrictModel):
         is_v4 = self.model == "bulbul:v4-flash"
         if not (_V4_SPEAKER if is_v4 else _V3_SPEAKER).match(self.speaker):
             raise ValueError(f"speaker {self.speaker!r} is not valid for model {self.model!r}")
+        if not is_known_speaker(self.model, self.speaker):
+            raise ValueError(f"speaker {self.speaker!r} is not a known {self.model} voice")
         if not is_v4 and (self.pitch is not None or self.loudness is not None):
             raise ValueError("pitch and loudness are only supported on bulbul:v4-flash")
         return self
