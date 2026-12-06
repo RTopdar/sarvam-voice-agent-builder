@@ -37,6 +37,7 @@ class TimedResult:
     total_ms: int
     output_tokens: int | None
     tokens_per_s: float | None
+    hit_token_cap: bool
 
 
 async def measure_stream(
@@ -45,17 +46,19 @@ async def measure_stream(
     start = clock()
     first_token: float | None = None
     first_content: float | None = None
-    last: ChunkLike | None = None
+    tokens: int | None = None
+    finish_reason: str | None = None
     async for chunk in chunks:
-        last = chunk
+        # usage arrives on a trailing empty-content chunk (stream_options.include_usage)
+        usage = getattr(chunk, "usage_metadata", None) or {}
+        tokens = usage.get("output_tokens", tokens)
+        finish_reason = (getattr(chunk, "response_metadata", None) or {}).get("finish_reason", finish_reason)
         has_content = bool(chunk.content)
         if first_token is None and (has_content or chunk.additional_kwargs.get("reasoning_content")):
             first_token = clock()
         if first_content is None and has_content:
             first_content = clock()
     end = clock()
-    usage = getattr(last, "usage_metadata", None) or {}
-    tokens = usage.get("output_tokens")
     first_token_ms = None if first_token is None else round((first_token - start) * MS)
     total_ms = round((end - start) * MS)
     speed = None
@@ -67,6 +70,9 @@ async def measure_stream(
         total_ms=total_ms,
         output_tokens=tokens,
         tokens_per_s=speed,
+        # langchain_sarvam drops finish_reason on streams, so completion tokens >= cap is the real signal
+        hit_token_cap=finish_reason == "length"
+        or (tokens is not None and tokens >= constants.PROBE_MAX_TOKENS),
     )
 
 
@@ -77,6 +83,7 @@ def sarvam_streamer(api_key: SecretStr | None) -> ProbeStreamer:
             "model_name": model_id,
             "streaming": True,
             "max_tokens": constants.PROBE_MAX_TOKENS,
+            "model_kwargs": {"stream_options": {"include_usage": True}},
             "sarvam_api_key": api_key,
         }
         llm = ChatSarvam(**fields)
@@ -96,8 +103,10 @@ async def _one_call(streamer: ProbeStreamer, model_id: str, prompt: str) -> Late
         elapsed = round((time.monotonic() - started) * MS)
         return LatencySampleCreate(**base, total_ms=elapsed, ok=False, error=type(exc).__name__)
     if timed.ttft_ms is None:
-        return LatencySampleCreate(**base, total_ms=timed.total_ms, ok=False, error="EmptyResponse")
-    return LatencySampleCreate(**base, ok=True, **vars(timed))
+        error = "TokenCapReached" if timed.hit_token_cap else "EmptyResponse"
+        return LatencySampleCreate(**base, total_ms=timed.total_ms, ok=False, error=error)
+    fields = {k: v for k, v in vars(timed).items() if k != "hit_token_cap"}
+    return LatencySampleCreate(**base, ok=True, **fields)
 
 
 async def run_probe(session: AsyncSession, streamer: ProbeStreamer, model_ids: list[str], runs: int) -> None:

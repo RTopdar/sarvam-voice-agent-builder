@@ -16,6 +16,7 @@ from vap.models.base import utcnow
 from vap.models.enums import SampleSource, Stage
 from vap.models.latency import LatencySample
 from vap.schemas.latency import LatencySampleCreate
+from vap.services import latency_probe
 from vap.services.latency_probe import measure_stream
 from vap.services.latency_service import latency_stats, percentile, record_sample
 
@@ -27,6 +28,7 @@ class Chunk:
     content: str = ""
     additional_kwargs: dict[str, Any] = field(default_factory=dict)
     usage_metadata: dict[str, int] | None = None
+    response_metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class Clock:
@@ -333,3 +335,79 @@ async def test_probe_total_deadline_stops_loop(
     r = await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 10}, headers=admin_headers)
     assert r.status_code == 200
     assert 0 < r.json()[0]["n"] < 30
+
+
+async def test_measure_stream_reads_usage_from_trailing_usage_only_chunk() -> None:
+    # real ChatSarvam shape: with include_usage the final chunk has empty content and usage_metadata
+    clock = Clock()
+    steps = [
+        (0.2, Chunk("hi")),
+        (0.8, Chunk("!")),
+        (0.0, Chunk("", usage_metadata={"input_tokens": 9, "output_tokens": 20, "total_tokens": 29})),
+    ]
+    result = await measure_stream(_stream(clock, steps), clock)
+    assert result.output_tokens == 20
+    assert result.tokens_per_s == pytest.approx(20 / 0.8)
+    assert result.ttft_ms == 200
+
+
+def test_real_streamer_requests_stream_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    class FakeChat:
+        def __init__(self, **kwargs: Any) -> None:
+            seen.update(kwargs)
+
+        def astream(self, _prompt: str) -> str:
+            return "stream"
+
+    monkeypatch.setattr(latency_probe, "ChatSarvam", FakeChat)
+    assert latency_probe.sarvam_streamer(None)("m", "p") == "stream"
+    assert seen["model_kwargs"] == {"stream_options": {"include_usage": True}}
+    assert seen["max_tokens"] == constants.PROBE_MAX_TOKENS == 1024
+
+
+async def _probe_errors(
+    client: AsyncClient, headers: dict[str, str], mp: pytest.MonkeyPatch, chunks: list[Chunk]
+) -> set[str | None]:
+    app = _set_key(client, mp, "k-secret")
+
+    def streamer(_model: str, _prompt: str) -> AsyncIterator[Chunk]:
+        async def gen() -> AsyncIterator[Chunk]:
+            for chunk in chunks:
+                yield chunk
+
+        return gen()
+
+    app.dependency_overrides[get_probe_streamer] = lambda: streamer
+    await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 1}, headers=headers)
+    return await latency_probe_errors(client)
+
+
+async def test_token_cap_with_reasoning_only_recorded_as_token_cap_reached(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chunks = [
+        Chunk(additional_kwargs={"reasoning_content": "hmm"}),
+        Chunk("", usage_metadata={"output_tokens": constants.PROBE_MAX_TOKENS}),
+    ]
+    assert await _probe_errors(client, admin_headers, monkeypatch, chunks) == {"TokenCapReached"}
+
+
+async def test_finish_reason_length_recorded_as_token_cap_reached(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chunks = [
+        Chunk(additional_kwargs={"reasoning_content": "hmm"}, response_metadata={"finish_reason": "length"})
+    ]
+    assert await _probe_errors(client, admin_headers, monkeypatch, chunks) == {"TokenCapReached"}
+
+
+async def test_reasoning_only_under_cap_stays_empty_response(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chunks = [
+        Chunk(additional_kwargs={"reasoning_content": "hmm"}),
+        Chunk("", usage_metadata={"output_tokens": 50}),
+    ]
+    assert await _probe_errors(client, admin_headers, monkeypatch, chunks) == {"EmptyResponse"}

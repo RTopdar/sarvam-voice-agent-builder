@@ -1,6 +1,7 @@
 DEFAULT_MODEL = "sarvam-105b-conversations"
 
-PROBE_MAX_TOKENS = 200
+# reasoning models spend ~300 tokens thinking before the first content token
+PROBE_MAX_TOKENS = 1024
 PROBE_TIMEOUT_S = 30
 PROBE_PROMPTS = (
     "Say hello in one short sentence.",
