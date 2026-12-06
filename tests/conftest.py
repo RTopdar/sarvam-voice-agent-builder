@@ -11,19 +11,24 @@ from collections.abc import AsyncIterator  # noqa: E402
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
 import vap.models  # noqa: E402, F401
 from vap.core.config import get_settings  # noqa: E402
+from vap.core.security import hash_password  # noqa: E402
 from vap.db.engine import make_engine, make_session_factory  # noqa: E402
 from vap.main import create_app  # noqa: E402
+from vap.models.user import User  # noqa: E402
+
+ADMIN_EMAIL = "admin@example.com"
+USER_EMAIL = "member@example.com"
+PASSWORD = "correct-horse-battery"  # noqa: S105
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
-    app = create_app(get_settings())
+async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     engine = make_engine(get_settings().database_url)
     # one shared in-memory connection so every session sees the same DB
     engine.sync_engine.pool = StaticPool(
@@ -31,22 +36,48 @@ async def client() -> AsyncIterator[AsyncClient]:
     )
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
-    app.state.settings = get_settings()
-    app.state.session_factory = make_session_factory(engine)
-    app.state.langfuse = None
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
-        yield c
+    yield make_session_factory(engine)
     await engine.dispose()
 
 
 @pytest.fixture
-async def session() -> AsyncIterator[AsyncSession]:
-    engine = make_engine(get_settings().database_url)
-    engine.sync_engine.pool = StaticPool(
-        creator=engine.sync_engine.pool._creator,  # noqa: SLF001
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
-    async with make_session_factory(engine)() as db_session:
+async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncClient]:
+    app = create_app(get_settings())
+    app.state.settings = get_settings()
+    app.state.session_factory = session_factory
+    app.state.langfuse = None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        yield c
+
+
+@pytest.fixture
+async def session(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncSession]:
+    async with session_factory() as db_session:
         yield db_session
-    await engine.dispose()
+
+
+async def _login_headers(client: AsyncClient, email: str) -> dict[str, str]:
+    r = await client.post(
+        "/api/v1/auth/login", data={"username": email, "password": PASSWORD}
+    )
+    assert r.status_code == 200
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture
+async def admin_headers(
+    client: AsyncClient, session_factory: async_sessionmaker[AsyncSession]
+) -> dict[str, str]:
+    async with session_factory() as db_session:
+        db_session.add(
+            User(email=ADMIN_EMAIL, hashed_password=hash_password(PASSWORD), is_superuser=True)
+        )
+        await db_session.commit()
+    return await _login_headers(client, ADMIN_EMAIL)
+
+
+@pytest.fixture
+async def user_headers(client: AsyncClient) -> dict[str, str]:
+    body = {"email": USER_EMAIL, "password": PASSWORD}
+    assert (await client.post("/api/v1/auth/register", json=body)).status_code == 201
+    return await _login_headers(client, USER_EMAIL)
