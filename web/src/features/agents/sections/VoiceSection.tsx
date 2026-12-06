@@ -19,7 +19,7 @@ export function VoiceSection({ control, onModelChange }: { control: Control<Agen
   const model = useWatch({ control, name: "voice.model" });
   const v4 = model === "bulbul:v4-flash";
   return (
-    <Stack spacing={2} component="section" aria-label="Voice">
+    <Stack spacing={4}>
       <Controller control={control} name="voice.model" render={({ field, fieldState }) => (
         <TextField select label="Voice model" value={field.value} error={!!fieldState.error} helperText={fieldState.error?.message}
           onChange={(e) => { field.onChange(e.target.value); onModelChange(e.target.value); }}>

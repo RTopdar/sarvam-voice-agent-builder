@@ -5,7 +5,7 @@ import type { AgentForm } from "../agentSchema";
 
 export function GeneralSection({ control, isNew }: { control: Control<AgentForm>; isNew: boolean }) {
   return (
-    <Stack spacing={2} component="section" aria-label="General">
+    <Stack spacing={4}>
       <TextInput control={control} name="name" label="Name" required />
       <TextInput control={control} name="slug" label="Slug" required disabled={!isNew}
         helperText={isNew ? "Lowercase letters, digits, hyphens. Cannot be changed later." : "Cannot be changed"} />

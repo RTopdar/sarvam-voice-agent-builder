@@ -57,3 +57,17 @@ it("no placeholder row while the model list is loading", async () => {
   release();
   expect(await screen.findByRole("radio", { name: /m-known/ })).toBeChecked();
 });
+
+it("sorting by output price reorders rows and marks cheapest and fastest", async () => {
+  const cheap = { ...models[0]!, id: "m-cheap", display_name: "Cheap", prices: { token_in: "0.0000001", token_cached: "0.0000001", token_out: "0.0000005" } };
+  stubApi({ "GET /admin/models": () => json([models[0], cheap]), "GET /admin/latency": () => json(stats) });
+  mount();
+  await screen.findByText("Cheap");
+  expect(screen.getByText("Cheapest")).toBeInTheDocument();
+  expect(screen.getByText("Fastest")).toBeInTheDocument();
+  const order = () => screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"));
+  expect(order()).toEqual(["Select m-known", "Select m-cheap"]);
+  await userEvent.click(screen.getByRole("button", { name: "Output" }));
+  expect(order()).toEqual(["Select m-cheap", "Select m-known"]);
+  expect(screen.getByRole("columnheader", { name: "Output" })).toHaveAttribute("aria-sort", "ascending");
+});

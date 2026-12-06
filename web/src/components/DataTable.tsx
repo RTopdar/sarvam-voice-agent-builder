@@ -42,7 +42,7 @@ export function DataTable<T>({ columns, rows, getRowId, onRowClick, loading, emp
           {!loading && sorted.map((row) => {
             const id = getRowId(row);
             return (
-              <TableRow key={id} hover={!!onRowClick} selected={id === selectedId} onClick={onRowClick && (() => onRowClick(row))} sx={onRowClick ? { cursor: "pointer" } : undefined}>
+              <TableRow key={id} hover={!!onRowClick} selected={id === selectedId} onClick={onRowClick && (() => onRowClick(row))} sx={{ ...(onRowClick && { cursor: "pointer" }), ...(id === selectedId && { boxShadow: "inset 2px 0 0 var(--mui-palette-primary-main)" }) }}>
                 {columns.map((c) => (
                   <TableCell key={c.key} align={c.align ?? (c.numeric ? "right" : "left")} className={c.numeric ? "num" : undefined} data-numeric={c.numeric ? "" : undefined}>{c.render(row)}</TableCell>
                 ))}

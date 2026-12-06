@@ -1,13 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Link, Paper, Stack, Table, TableBody,
-  TableCell, TableHead, TableRow, Typography,
-} from "@mui/material";
+import GraphicEq from "@mui/icons-material/GraphicEq";
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link as RouterLink, useNavigate } from "react-router";
+import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
+import { DataTable, type Column } from "../../components/DataTable";
+import { EmptyState } from "../../components/EmptyState";
+import { PageHeader } from "../../components/PageHeader";
+import { StatusChip } from "../../components/StatusChip";
 import { applyServerError, errorMessage } from "../../lib/apiError";
 import { NumberInput, TextInput } from "../../lib/fields";
+import type { App } from "../../types/api";
 import { APP_FIELD_PATHS, appCreateSchema, type AppCreateForm } from "./appSchema";
 import { useCreateAppMutation, useListAppsQuery } from "./appsApi";
 import { LanguageSelect } from "./LanguageSelect";
@@ -31,7 +34,7 @@ function CreateAppDialog({ onClose }: { onClose: () => void }) {
       <form onSubmit={handleSubmit(onSubmit)} noValidate>
         <DialogTitle id="create-app-title">Create app</DialogTitle>
         <DialogContent>
-          <Stack spacing={2} sx={{ pt: 1 }}>
+          <Stack spacing={4} sx={{ pt: 1 }}>
             {error && <Alert severity="error">{error}</Alert>}
             <TextInput control={control} name="name" label="Name" required />
             <TextInput control={control} name="slug" label="Slug" required helperText="Lowercase letters, digits, hyphens" />
@@ -49,36 +52,38 @@ function CreateAppDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+
 export default function AppsPage() {
   const apps = useListAppsQuery();
-  const [creating, setCreating] = useState(false);
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  // The command palette opens this dialog through ?new=1.
+  const creating = params.get("new") === "1";
+  const openCreate = () => setParams({ new: "1" });
+  const columns: Column<App>[] = [
+    { key: "name", header: "Name", sortValue: (a) => a.name.toLowerCase(), render: (a) => (
+      <>
+        <Link component={RouterLink} to={`/apps/${a.id}`} onClick={(e) => e.stopPropagation()} sx={{ fontSize: 14, fontWeight: 550, color: "text.primary" }}>{a.name}</Link>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontFamily: MONO }}>{a.slug}</Typography>
+      </>
+    ) },
+    { key: "agents", header: "Agents", numeric: true, sortValue: (a) => a.agent_count, render: (a) => a.agent_count },
+    { key: "status", header: "Status", render: (a) => <StatusChip tone={a.ready ? "success" : "warning"} label={a.ready ? "Ready" : "Not ready"} /> },
+    { key: "language", header: "Language", render: (a) => a.default_language },
+  ];
   return (
-    <Stack spacing={2}>
-      <Stack direction="row" sx={{ alignItems: "center" }}>
-        <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>Apps</Typography>
-        <Button variant="contained" onClick={() => setCreating(true)}>Create app</Button>
-      </Stack>
-      {apps.isError && <Alert severity="error">{errorMessage(apps.error)}</Alert>}
-      <Paper variant="outlined">
-        <Table aria-label="Apps">
-          <TableHead>
-            <TableRow><TableCell>Name</TableCell><TableCell>Slug</TableCell><TableCell>Agents</TableCell><TableCell>Status</TableCell><TableCell>Language</TableCell></TableRow>
-          </TableHead>
-          <TableBody>
-            {apps.data?.map((a) => (
-              <TableRow key={a.id} hover>
-                <TableCell><Link component={RouterLink} to={`/apps/${a.id}`}>{a.name}</Link></TableCell>
-                <TableCell>{a.slug}</TableCell>
-                <TableCell>{a.agent_count}</TableCell>
-                <TableCell><Chip size="small" color={a.ready ? "success" : "warning"} label={a.ready ? "Ready" : "Not ready"} /></TableCell>
-                <TableCell>{a.default_language}</TableCell>
-              </TableRow>
-            ))}
-            {apps.data?.length === 0 && <TableRow><TableCell colSpan={5}>No apps yet.</TableCell></TableRow>}
-          </TableBody>
-        </Table>
-      </Paper>
-      {creating && <CreateAppDialog onClose={() => setCreating(false)} />}
-    </Stack>
+    <Box>
+      <PageHeader title="Apps" actions={<Button variant="contained" onClick={openCreate}>Create app</Button>} />
+      {apps.isError && <Alert severity="error" sx={{ mb: 4 }}>{errorMessage(apps.error)}</Alert>}
+      <DataTable label="Apps" columns={columns} rows={apps.data ?? []} getRowId={(a) => a.id} loading={apps.isLoading}
+        onRowClick={(a) => void navigate(`/apps/${a.id}`)}
+        empty={!apps.isError && (
+          <EmptyState icon={<GraphicEq />} title="No apps yet" body="An app groups the agents that answer calls for one use case."
+            action={<Button variant="contained" onClick={openCreate}>Create app</Button>}
+            secondary={<Button component={RouterLink} to="/templates">Browse templates</Button>} />
+        )} />
+      {creating && <CreateAppDialog onClose={() => setParams({})} />}
+    </Box>
   );
 }

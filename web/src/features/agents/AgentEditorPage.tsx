@@ -1,9 +1,15 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { skipToken } from "@reduxjs/toolkit/query";
-import { Alert, Box, Button, Chip, CircularProgress, Divider, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Stack } from "@mui/material";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useNavigate, useParams } from "react-router";
+import { FormSection } from "../../components/FormSection";
+import { FormSkeleton } from "../../components/Skeletons";
+import { PageHeader } from "../../components/PageHeader";
+import { SaveBar } from "../../components/SaveBar";
+import { SectionCard } from "../../components/SectionCard";
+import { StatusChip } from "../../components/StatusChip";
 import { ConfirmDialog } from "../../lib/ConfirmDialog";
 import { applyServerError, errorMessage } from "../../lib/apiError";
 import type { Agent, TemplateKind } from "../../types/api";
@@ -25,7 +31,7 @@ import { LanguageSection, VoiceSection } from "./sections/VoiceSection";
 export default function AgentEditorPage() {
   const { appId = "", agentId } = useParams();
   const agent = useGetAgentQuery(agentId ?? skipToken);
-  if (agentId && agent.isLoading) return <CircularProgress aria-label="Loading agent" />;
+  if (agentId && agent.isLoading) return <div aria-label="Loading agent" role="status"><FormSkeleton rows={6} /></div>;
   if (agentId && !agent.data) return <Alert severity="error">{errorMessage(agent.error, "Agent not found")}</Alert>;
   return <AgentEditor key={agentId ?? "new"} appId={appId} agent={agent.data} />;
 }
@@ -43,7 +49,7 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
 
   const models = useListModelsQuery().data;
   const templates = useListTemplatesQuery().data;
-  const { control, handleSubmit, setError, setValue, getValues, formState } = useForm<AgentForm>({
+  const { control, handleSubmit, setError, setValue, getValues, reset, formState } = useForm<AgentForm>({
     resolver: zodResolver(agentSchema),
     defaultValues: agent ? toForm(agent) : emptyAgent,
   });
@@ -82,33 +88,42 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
     else setMessage({ severity: "success", text: "This agent is now the orchestrator" });
   };
 
+  const header = agent ? (
+    <StatusChip tone={agent.is_orchestrator ? "accent" : "neutral"} label={agent.is_orchestrator ? "Orchestrator" : "Department agent"} dot={false} />
+  ) : undefined;
   return (
-    <Box sx={{ display: "grid", gridTemplateColumns: { md: "1fr 280px" }, gap: 3 }}>
-      <Stack component="form" spacing={3} onSubmit={handleSubmit(onSubmit)} noValidate aria-label="Agent editor">
-        <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-          <Typography variant="h4" component="h1" sx={{ flexGrow: 1 }}>
-            {isNew ? "New agent" : agent.name}{app.data && ` in ${app.data.name}`}
-          </Typography>
-          {agent && (agent.is_orchestrator ? <Chip color="primary" label="Orchestrator" /> : <Chip label="Department agent" />)}
-          {agent && !agent.is_orchestrator && <Button onClick={() => setConfirm("orchestrator")}>Make orchestrator</Button>}
-          {agent && <Button color="error" onClick={() => setConfirm("deactivate")}>Deactivate</Button>}
-        </Stack>
+    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0,1fr)", lg: "minmax(0,720px) 300px" }, gap: 8, alignItems: "start" }}>
+      <Stack component="form" spacing={8} onSubmit={handleSubmit(onSubmit)} noValidate aria-label="Agent editor" sx={{ minWidth: 0 }}>
+        <PageHeader title={`${isNew ? "New agent" : agent.name}${app.data ? ` in ${app.data.name}` : ""}`} status={header} />
         {message && <Alert severity={message.severity}>{message.text}</Alert>}
-        <GeneralSection control={control} isNew={isNew} />
-        <Divider />
-        <PromptSection control={control} apply={applyTemplate} />
-        <Divider />
-        <LanguageSection control={control} />
-        <VoiceSection control={control} onModelChange={(m) => {
-          if (m !== "bulbul:v4-flash") { setValue("voice.pitch", null); setValue("voice.loudness", null); }
-        }} />
-        <Divider />
-        <ModelSection control={control} setModel={(id) => {
-          setValue("model_name", id, { shouldDirty: true, shouldValidate: true });
-          setValue("model_params.reasoning_effort", effortFor(models?.find((m) => m.id === id), getValues("model_params.reasoning_effort")));
-        }} />
-        {formState.errors.model_name && <Alert severity="error">{formState.errors.model_name.message}</Alert>}
-        <Box><Button type="submit" variant="contained" disabled={formState.isSubmitting}>Save</Button></Box>
+        <FormSection title="General" description="Who this agent is and when it is chosen."><GeneralSection control={control} isNew={isNew} /></FormSection>
+        <FormSection title="Prompt" description="Instructions and tone, layered on top of the app's general instruction.">
+          <PromptSection control={control} apply={applyTemplate} />
+        </FormSection>
+        <FormSection title="Language and voice">
+          <LanguageSection control={control} />
+          <VoiceSection control={control} onModelChange={(m) => {
+            if (m !== "bulbul:v4-flash") { setValue("voice.pitch", null); setValue("voice.loudness", null); }
+          }} />
+        </FormSection>
+        <FormSection title="Model" description="Compare cost and measured latency before choosing.">
+          <ModelSection control={control} setModel={(id) => {
+            setValue("model_name", id, { shouldDirty: true, shouldValidate: true });
+            setValue("model_params.reasoning_effort", effortFor(models?.find((m) => m.id === id), getValues("model_params.reasoning_effort")));
+          }} />
+          {formState.errors.model_name && <Alert severity="error">{formState.errors.model_name.message}</Alert>}
+        </FormSection>
+        {agent && (
+          <SectionCard tone="danger" title="Danger zone" description="These change how calls are routed.">
+            <Stack direction="row" spacing={2}>
+              {!agent.is_orchestrator && <Button variant="outlined" onClick={() => setConfirm("orchestrator")}>Make orchestrator</Button>}
+              <Button variant="outlined" color="error" onClick={() => setConfirm("deactivate")}>Deactivate</Button>
+            </Stack>
+          </SectionCard>
+        )}
+        {/* A new agent has nothing to be dirty against, so its Save is always available. */}
+        <SaveBar dirty={isNew || formState.isDirty} saving={formState.isSubmitting} onSave={() => void handleSubmit(onSubmit)()}
+          onDiscard={() => reset(agent ? toForm(agent) : emptyAgent)} />
       </Stack>
       <TokenMeter appId={appId} instructions={instructions} tone={tone} />
       <ConfirmDialog

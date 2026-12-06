@@ -1,4 +1,7 @@
-import { Alert, Button, Chip, Radio, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import { Alert, Box, Button, Radio, Tooltip, Typography } from "@mui/material";
+import { DataTable, type Column } from "../../components/DataTable";
+import { LatencyPill } from "../../components/LatencyPill";
+import { StatusChip } from "../../components/StatusChip";
 import { errorMessage } from "../../lib/apiError";
 import { perMillion } from "../../lib/format";
 import type { LatencyStats, ModelOption } from "../../types/api";
@@ -7,6 +10,7 @@ import { useListModelsQuery } from "./modelsApi";
 
 const PICKER_STATS = { source: "probe", stage: "llm", days: 7 };
 const PICKER_PROBE_RUNS = 3;
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact" });
 
 interface Props {
   value: string;
@@ -28,64 +32,61 @@ export function ModelPicker({ value, onChange }: Props) {
   const catalog = models.data ?? [];
   const rows = !value || models.isLoading || catalog.some((m) => m.id === value) ? catalog : [placeholder(value), ...catalog];
 
+  const rowsOut = rows.filter((m) => m.price_known && m.prices.token_out != null);
+  const cheapest = rowsOut.length ? rowsOut.reduce((a, b) => (b.prices.token_out! < a.prices.token_out! ? b : a)).id : null;
+  const timed = rows.filter((m) => byModel.get(m.id)?.ttft_p50 != null);
+  const fastest = timed.length ? timed.reduce((a, b) => (byModel.get(b.id)!.ttft_p50! < byModel.get(a.id)!.ttft_p50! ? b : a)).id : null;
+  const price = (key: "token_in" | "token_cached" | "token_out") => (m: ModelOption) =>
+    m.price_known ? perMillion(m.prices[key]) : <Tooltip title="Price unknown, set it under Prices"><span>{key === "token_in" ? "price unknown" : "-"}</span></Tooltip>;
+
+  const columns: Column<ModelOption>[] = [
+    { key: "select", header: "Select", width: 56, render: (m) => (
+      <Radio checked={m.id === value} onChange={() => onChange(m.id)} slotProps={{ input: { "aria-label": `Select ${m.id}` } }} />
+    ) },
+    { key: "model", header: "Model", sortValue: (m) => (m.display_name || m.id).toLowerCase(), render: (m) => (
+      <>
+        <Typography variant="body1" component="span" sx={{ fontWeight: 550 }}>{m.display_name || m.id}</Typography>
+        {m.display_name && m.display_name !== m.id && <Typography variant="caption" display="block" color="text.secondary" sx={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>{m.id}</Typography>}
+      </>
+    ) },
+    { key: "context", header: "Context", numeric: true, sortValue: (m) => m.context_length ?? 0, render: (m) => (m.context_length ? COMPACT.format(m.context_length) : "-") },
+    { key: "reasoning", header: "Reasoning", render: (m) => (m.reasoning ? (
+      <>Yes{m.reasoning.default_on && <Box component="span" sx={{ ml: 1 }}><StatusChip tone="warning" label="on by default" /></Box>}</>
+    ) : "No") },
+    { key: "in", header: "Input", numeric: true, render: price("token_in") },
+    { key: "cached", header: "Cached", numeric: true, render: price("token_cached") },
+    { key: "out", header: "Output", numeric: true, sortValue: (m) => m.prices.token_out ?? Infinity, render: price("token_out") },
+    { key: "ttft", header: "TTFT p50 / p95", numeric: true, sortValue: (m) => byModel.get(m.id)?.ttft_p50 ?? Infinity, render: (m) => {
+      const s = byModel.get(m.id);
+      if (s?.ttft_p50 == null) {
+        return (
+          <>
+            <Typography component="span" variant="body2" color="text.secondary">not measured</Typography>{" "}
+            <Button size="small" disabled={probe.isLoading} onClick={() => void runProbe({ model_ids: [m.id], runs: PICKER_PROBE_RUNS })} aria-label={`Run probe for ${m.id}`}>
+              {probe.isLoading && probe.originalArgs?.model_ids[0] === m.id ? "Probing..." : "Run probe"}
+            </Button>
+          </>
+        );
+      }
+      return <><LatencyPill ms={s.ttft_p50} />{s.ttft_p95 != null && <Typography variant="caption" color="text.secondary" display="block">{`p95 ${s.ttft_p95} ms`}</Typography>}</>;
+    } },
+    { key: "notes", header: "Notes", render: (m) => (
+      <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+        {m.id === cheapest && <StatusChip tone="success" label="Cheapest" dot={false} />}
+        {m.id === fastest && <StatusChip tone="info" label="Fastest" dot={false} />}
+        {m.beta && <StatusChip tone="info" label="Beta" dot={false} />}
+        {m.warnings.map((w) => <StatusChip key={w} tone="neutral" label={w} dot={false} />)}
+        {m.stale && <StatusChip tone="warning" label="Stale" />}
+      </Box>
+    ) },
+  ];
+
   return (
     <>
       {models.isError && <Alert severity="warning">Model list unavailable: {errorMessage(models.error)}. Showing the saved model only.</Alert>}
       {probe.isError && <Alert severity="error" sx={{ my: 1 }} onClose={() => probe.reset()}>{errorMessage(probe.error, "Probe failed")}</Alert>}
-      <Table size="small" aria-label="Models">
-        <caption style={{ captionSide: "top", textAlign: "left" }}>Prices are per 1M tokens; latency is measured time to first token.</caption>
-        <TableHead>
-          <TableRow>
-            <TableCell padding="checkbox"><span hidden>Select</span></TableCell>
-            <TableCell>Model</TableCell><TableCell>Context</TableCell><TableCell>Reasoning</TableCell>
-            <TableCell>In</TableCell><TableCell>Cached</TableCell><TableCell>Out</TableCell>
-            <TableCell>TTFT p50 / p95</TableCell><TableCell>Notes</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((m) => {
-            const s = byModel.get(m.id);
-            return (
-              <TableRow key={m.id} selected={m.id === value} hover>
-                <TableCell padding="checkbox">
-                  <Radio checked={m.id === value} onChange={() => onChange(m.id)} slotProps={{ input: { "aria-label": `Select ${m.id}` } }} />
-                </TableCell>
-                <TableCell>{m.display_name || m.id}{m.display_name && m.display_name !== m.id && <Typography variant="caption" display="block">{m.id}</Typography>}</TableCell>
-                <TableCell>{m.context_length?.toLocaleString() ?? "-"}</TableCell>
-                <TableCell>
-                  {m.reasoning ? "Yes" : "No"}
-                  {m.reasoning?.default_on && <Chip size="small" color="warning" label="on by default" sx={{ ml: 1 }} />}
-                </TableCell>
-                {m.price_known ? (
-                  <>
-                    <TableCell>{perMillion(m.prices.token_in)}</TableCell>
-                    <TableCell>{perMillion(m.prices.token_cached)}</TableCell>
-                    <TableCell>{perMillion(m.prices.token_out)}</TableCell>
-                  </>
-                ) : (
-                  <TableCell colSpan={3}>price unknown</TableCell>
-                )}
-                <TableCell>
-                  {s?.ttft_p50 != null ? (
-                    `${s.ttft_p50} ms${s.ttft_p95 != null ? ` / ${s.ttft_p95} ms` : ""}`
-                  ) : (
-                    <>
-                      <Typography component="span" variant="body2" color="text.secondary">not measured</Typography>{" "}
-                      <Button size="small" disabled={probe.isLoading} onClick={() => void runProbe({ model_ids: [m.id], runs: PICKER_PROBE_RUNS })} aria-label={`Run probe for ${m.id}`}>
-                        {probe.isLoading && probe.originalArgs?.model_ids[0] === m.id ? "Probing..." : "Run probe"}
-                      </Button>
-                    </>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {m.warnings.map((w) => <Chip key={w} size="small" label={w} sx={{ mr: 0.5 }} />)}
-                  {m.stale && <Typography variant="caption" display="block">price may be stale</Typography>}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      <Typography variant="caption" color="text.secondary">Prices are INR per 1M tokens; latency is measured time to first token.</Typography>
+      <DataTable label="Models" columns={columns} rows={rows} getRowId={(m) => m.id} selectedId={value} stickyHeader dense loading={models.isLoading} />
     </>
   );
 }

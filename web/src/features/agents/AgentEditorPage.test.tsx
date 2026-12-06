@@ -156,3 +156,16 @@ it("edited template text is sent as is with no template id", async () => {
   await userEvent.click(screen.getByRole("button", { name: /^save/i }));
   await waitFor(() => expect(created(calls)).toMatchObject({ instructions: "Hello!", instructions_template_id: null }));
 });
+
+it("save bar is absent while pristine, appears after typing and discard restores", async () => {
+  stubApi({ ...common, "GET /admin/agents/g1": () => json(agent) });
+  existing();
+  await screen.findByLabelText(/^Name/);
+  expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
+  expect(screen.getByRole("complementary", { name: "Token meter" })).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText(/^Name/), "x");
+  expect(screen.getByRole("region", { name: "Unsaved changes" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull();
+  expect(screen.getByLabelText(/^Name/)).toHaveValue("Billing");
+});

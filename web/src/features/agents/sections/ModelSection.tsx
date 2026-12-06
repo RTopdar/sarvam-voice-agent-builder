@@ -9,7 +9,7 @@ export function ModelSection({ control, setModel }: { control: Control<AgentForm
   const modelName = useWatch({ control, name: "model_name" });
   const reasoning = useListModelsQuery().data?.find((m) => m.id === modelName)?.reasoning;
   return (
-    <Stack spacing={2} component="section" aria-label="Model">
+    <Stack spacing={4}>
       <ModelPicker value={modelName} onChange={setModel} />
       {reasoning && (
         <Controller control={control} name="model_params.reasoning_effort" render={({ field }) => (

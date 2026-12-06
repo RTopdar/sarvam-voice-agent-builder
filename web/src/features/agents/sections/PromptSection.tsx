@@ -30,9 +30,9 @@ interface Props {
 
 export function PromptSection({ control, apply }: Props) {
   return (
-    <Stack spacing={1} component="section" aria-label="Prompt">
+    <Stack spacing={3}>
       <TemplateMenu kind="instructions" label="instructions" onPick={(id, b) => apply("instructions", id, b)} />
-      <TextInput control={control} name="instructions" label="Instructions" multiline minRows={6} />
+      <TextInput control={control} name="instructions" label="Instructions" multiline minRows={8} />
       <TemplateMenu kind="tone" label="tone" onPick={(id, b) => apply("tone", id, b)} />
       <TextInput control={control} name="tone" label="Tone" multiline minRows={3} />
     </Stack>
