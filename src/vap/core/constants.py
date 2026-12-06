@@ -9,3 +9,4 @@ PROBE_PROMPTS = (
     "warehouse, but my refund has still not arrived in my account. I was told it would take five "
     "working days. Can you check what is holding it up and tell me when I will get my money back?",
 )
+PROBE_TOTAL_TIMEOUT_S = 300

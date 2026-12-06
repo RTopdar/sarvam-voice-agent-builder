@@ -258,3 +258,78 @@ async def test_latency_routes_admin_only(client: AsyncClient, user_headers: dict
     for method, path in [("GET", ""), ("GET", "/series"), ("POST", "/probe")]:
         assert (await client.request(method, URL + path)).status_code == 401
         assert (await client.request(method, URL + path, headers=user_headers)).status_code == 403
+
+
+async def test_probe_guard_blocks_real_streamer(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import traceback
+
+    _set_key(client, monkeypatch, "k-secret")
+    # a BaseException escapes the app wrapped in an exception group, so match on the traceback
+    with pytest.raises(BaseException) as caught:  # noqa: PT011
+        await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 1}, headers=admin_headers)
+    assert "network streamer used in tests" in "".join(traceback.format_exception(caught.value))
+
+
+async def test_empty_stream_recorded_as_failure(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _set_key(client, monkeypatch, "k-secret")
+
+    def empty(_model: str, _prompt: str) -> AsyncIterator[Chunk]:
+        async def gen() -> AsyncIterator[Chunk]:
+            yield Chunk(additional_kwargs={"reasoning_content": "thinking"})
+
+        return gen()
+
+    app.dependency_overrides[get_probe_streamer] = lambda: empty
+    r = await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 1}, headers=admin_headers)
+    (stats,) = r.json()
+    assert (stats["n"], stats["ok_rate"]) == (3, 0.0)
+    assert await latency_probe_errors(client) == {"EmptyResponse"}
+
+
+async def test_second_concurrent_probe_409(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _set_key(client, monkeypatch, "k-secret")
+    started, release = asyncio.Event(), asyncio.Event()
+
+    def blocking(_model: str, _prompt: str) -> AsyncIterator[Chunk]:
+        async def gen() -> AsyncIterator[Chunk]:
+            started.set()
+            await release.wait()
+            yield Chunk("x")
+
+        return gen()
+
+    app.dependency_overrides[get_probe_streamer] = lambda: blocking
+    body = {"model_ids": ["m"], "runs": 1}
+    first = asyncio.create_task(client.post(f"{URL}/probe", json=body, headers=admin_headers))
+    await started.wait()
+    second = await client.post(f"{URL}/probe", json=body, headers=admin_headers)
+    assert (second.status_code, second.json()) == (409, {"detail": "A probe is already running"})
+    release.set()
+    assert (await first).status_code == 200
+    third = await client.post(f"{URL}/probe", json=body, headers=admin_headers)
+    assert third.status_code == 200
+
+
+async def test_probe_total_deadline_stops_loop(
+    client: AsyncClient, admin_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _set_key(client, monkeypatch, "k-secret")
+    monkeypatch.setattr(constants, "PROBE_TOTAL_TIMEOUT_S", 0.1)
+
+    def slow(_model: str, _prompt: str) -> AsyncIterator[Chunk]:
+        async def gen() -> AsyncIterator[Chunk]:
+            await asyncio.sleep(0.04)
+            yield Chunk("x")
+
+        return gen()
+
+    app.dependency_overrides[get_probe_streamer] = lambda: slow
+    r = await client.post(f"{URL}/probe", json={"model_ids": ["m"], "runs": 10}, headers=admin_headers)
+    assert r.status_code == 200
+    assert 0 < r.json()[0]["n"] < 30

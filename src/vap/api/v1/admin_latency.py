@@ -6,7 +6,7 @@ from vap.api.deps import SessionDep, SettingsDep
 from vap.models.enums import SampleSource, Stage
 from vap.schemas.latency import LatencyPoint, LatencyStats, ProbeRequest
 from vap.services import latency_service as service
-from vap.services.latency_probe import ProbeStreamer, run_probe, sarvam_streamer
+from vap.services.latency_probe import ProbeStreamer, probe_lock, run_probe, sarvam_streamer
 
 router = APIRouter(prefix="/latency", tags=["admin-latency"])
 
@@ -28,7 +28,10 @@ async def probe(
     key = settings.sarvam_api_key
     if key is None or not key.get_secret_value():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "SARVAM_API_KEY not configured")
-    await run_probe(session, streamer, data.model_ids, data.runs)
+    if probe_lock.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, "A probe is already running")
+    async with probe_lock:
+        await run_probe(session, streamer, data.model_ids, data.runs)
     stats: list[LatencyStats] = []
     for model_id in data.model_ids:
         stats += await service.latency_stats(

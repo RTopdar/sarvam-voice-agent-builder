@@ -5,6 +5,7 @@ os.environ.update(
     JWT_SECRET="x" * 40,
     LANGFUSE_PUBLIC_KEY="",
     LANGFUSE_SECRET_KEY="",
+    SARVAM_API_KEY="",  # env beats .env: tests never see a developer's real key
 )
 
 from collections.abc import AsyncIterator  # noqa: E402
@@ -17,6 +18,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import SQLModel  # noqa: E402
 
 import vap.models  # noqa: E402, F401
+from vap.api.v1.admin_latency import get_probe_streamer  # noqa: E402
 from vap.core.config import get_settings  # noqa: E402
 from vap.core.security import hash_password  # noqa: E402
 from vap.db.engine import make_engine, make_session_factory  # noqa: E402
@@ -47,6 +49,17 @@ async def session_factory() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     await engine.dispose()
 
 
+class NetworkGuardError(BaseException):
+    """BaseException so the probe's `except Exception` cannot swallow it."""
+
+
+def _guard_streamer() -> object:
+    def blocked(_model_id: str, _prompt: str) -> object:
+        raise NetworkGuardError("network streamer used in tests")
+
+    return blocked
+
+
 @pytest.fixture
 async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIterator[AsyncClient]:
     app = create_app(get_settings())
@@ -56,6 +69,7 @@ async def client(session_factory: async_sessionmaker[AsyncSession]) -> AsyncIter
     app.state.settings = get_settings()
     app.state.session_factory = session_factory
     app.state.langfuse = None
+    app.dependency_overrides[get_probe_streamer] = _guard_streamer  # tests override again
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
         yield c
 

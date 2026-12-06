@@ -18,6 +18,9 @@ log = structlog.get_logger()
 
 MS = 1000
 
+# one probe at a time process-wide: each run spends real API quota
+probe_lock = asyncio.Lock()
+
 
 class ChunkLike(Protocol):
     content: Any
@@ -92,12 +95,18 @@ async def _one_call(streamer: ProbeStreamer, model_id: str, prompt: str) -> Late
         # class name only: the message may echo request data
         elapsed = round((time.monotonic() - started) * MS)
         return LatencySampleCreate(**base, total_ms=elapsed, ok=False, error=type(exc).__name__)
+    if timed.ttft_ms is None:
+        return LatencySampleCreate(**base, total_ms=timed.total_ms, ok=False, error="EmptyResponse")
     return LatencySampleCreate(**base, ok=True, **vars(timed))
 
 
 async def run_probe(session: AsyncSession, streamer: ProbeStreamer, model_ids: list[str], runs: int) -> None:
     # sequential on purpose: concurrent calls would distort each other's timings
-    for model_id in model_ids:
-        for _ in range(runs):
-            for prompt in constants.PROBE_PROMPTS:
-                await record_sample(session, await _one_call(streamer, model_id, prompt))
+    try:
+        async with asyncio.timeout(constants.PROBE_TOTAL_TIMEOUT_S):
+            for model_id in model_ids:
+                for _ in range(runs):
+                    for prompt in constants.PROBE_PROMPTS:
+                        await record_sample(session, await _one_call(streamer, model_id, prompt))
+    except TimeoutError:
+        log.warning("latency.probe_deadline", limit_s=constants.PROBE_TOTAL_TIMEOUT_S)
