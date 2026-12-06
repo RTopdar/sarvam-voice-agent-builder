@@ -1,0 +1,133 @@
+// Mirrors src/vap/schemas/*. UUIDs, datetimes and decimals arrive as strings.
+export type VoiceModel = "bulbul:v4-flash" | "bulbul:v3";
+export type TemplateKind = "instructions" | "tone";
+export type PriceUnit = "token_in" | "token_cached" | "token_out" | "stt_second" | "tts_char";
+
+export interface App {
+  id: string;
+  name: string;
+  slug: string;
+  general_instruction: string;
+  default_language: string;
+  orchestrator_agent_id: string | null;
+  history_window: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  agent_count: number;
+  ready: boolean;
+}
+export interface AppCreate {
+  name: string;
+  slug: string;
+  general_instruction?: string;
+  default_language?: string;
+  history_window?: number;
+}
+export type AppUpdate = Partial<Omit<AppCreate, "slug">>;
+
+export interface VoiceConfig {
+  model: VoiceModel;
+  speaker: string;
+  pace?: number;
+  pitch?: number;
+  loudness?: number;
+}
+export interface ModelParams {
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
+  reasoning_effort?: string;
+}
+export interface Agent {
+  id: string;
+  app_id: string;
+  name: string;
+  slug: string;
+  description: string;
+  instructions: string;
+  tone: string;
+  languages: string[];
+  voice: VoiceConfig;
+  model_name: string;
+  model_params: ModelParams;
+  is_orchestrator: boolean;
+  source_template_id: string | null;
+  version: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+export interface AgentCreate {
+  name: string;
+  slug: string;
+  description: string;
+  instructions: string;
+  tone: string;
+  languages: string[];
+  voice: VoiceConfig;
+  model_name: string;
+  model_params: ModelParams;
+  instructions_template_id?: string | null;
+  tone_template_id?: string | null;
+}
+export type AgentUpdate = Partial<Omit<AgentCreate, "slug" | "instructions_template_id" | "tone_template_id">>;
+
+export interface Template {
+  id: string;
+  name: string;
+  kind: TemplateKind;
+  body: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReasoningInfo {
+  can_disable: boolean | null;
+  default_on: boolean | null;
+  efforts: string[];
+  default_effort: string | null;
+}
+export interface ModelOption {
+  id: string;
+  display_name: string;
+  context_length: number | null;
+  supports_tools: boolean;
+  access: string;
+  beta: boolean;
+  reasoning: ReasoningInfo | null;
+  default_parameters: Record<string, unknown>;
+  prices: Partial<Record<PriceUnit, string>>;
+  price_known: boolean;
+  warnings: string[];
+  stale: boolean;
+}
+
+export interface LatencyStats {
+  model_id: string;
+  stage: string;
+  source: string;
+  n: number;
+  ok_rate: number;
+  ttft_p50: number | null;
+  ttft_p90: number | null;
+  ttft_p95: number | null;
+  total_p50: number | null;
+  total_p90: number | null;
+  total_p95: number | null;
+  tokens_per_s_p50: number | null;
+  over_budget: boolean;
+}
+
+export interface PromptPreviewRequest {
+  app_id: string;
+  instructions: string;
+  tone: string;
+}
+export interface PromptPreview {
+  layers: { name: string; text_chars: number; tokens: number }[];
+  total_tokens: number;
+  encoding: "o200k_base";
+  estimate: true;
+}

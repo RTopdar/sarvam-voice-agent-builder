@@ -17,6 +17,9 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/apps" replace /> },
           { path: "apps", lazy: page(() => import("../features/apps/AppsPage")) },
+          { path: "apps/:appId", lazy: page(() => import("../features/apps/AppDetailPage")) },
+          { path: "apps/:appId/agents/new", lazy: page(() => import("../features/agents/AgentEditorPage")) },
+          { path: "apps/:appId/agents/:agentId", lazy: page(() => import("../features/agents/AgentEditorPage")) },
           { path: "templates", lazy: page(() => import("../features/templates/TemplatesPage")) },
           { path: "prices", lazy: page(() => import("../features/prices/PricesPage")) },
           { path: "latency", lazy: page(() => import("../features/latency/LatencyPage")) },
