@@ -1,8 +1,10 @@
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vap.models.app import App
 from vap.prompts.platform import PLATFORM_RULES
+from vap.services import prompt_service
 from vap.services.prompt_service import compose_static_layers, count_tokens
 
 URL = "/api/v1/admin/prompt-preview"
@@ -81,3 +83,33 @@ async def test_preview_rejects_instructions_over_20000_chars_422(
     res = await client.post(URL, json=body, headers=admin_headers)
     assert res.status_code == 422
     assert "20000" in res.text
+
+
+async def test_preview_503_when_tokenizer_unavailable(
+    client: AsyncClient,
+    admin_headers: dict,
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = await _app(session)
+
+    def boom(_name: str) -> None:
+        raise OSError("offline")
+
+    monkeypatch.setattr(prompt_service, "_encoder_cache", None)
+    monkeypatch.setattr(prompt_service.tiktoken, "get_encoding", boom)
+    body = {"app_id": str(app.id), "instructions": "Help.", "tone": "Warm."}
+    res = await client.post(URL, json=body, headers=admin_headers)
+    assert res.status_code == 503
+    assert res.json() == {"detail": "Tokenizer unavailable"}
+
+
+def test_warm_encoder_idempotent() -> None:
+    prompt_service.warm_encoder()
+    first = prompt_service._encoder()
+    prompt_service.warm_encoder()
+    assert prompt_service._encoder() is first
+
+
+def test_count_tokens_handles_special_token_text() -> None:
+    assert count_tokens("<|endoftext|>") > 0

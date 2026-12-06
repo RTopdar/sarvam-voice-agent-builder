@@ -1,5 +1,6 @@
+import asyncio
+import threading
 from dataclasses import dataclass
-from functools import cache
 from uuid import UUID
 
 import tiktoken
@@ -20,13 +21,31 @@ class Layer:
     tokens: int
 
 
-@cache
+class TokenizerUnavailable(Exception):
+    pass
+
+
+_encoder_cache: tiktoken.Encoding | None = None
+_encoder_lock = threading.Lock()
+
+
 def _encoder() -> tiktoken.Encoding:
-    return tiktoken.get_encoding(ENCODING)
+    global _encoder_cache
+    with _encoder_lock:
+        if _encoder_cache is None:
+            try:
+                _encoder_cache = tiktoken.get_encoding(ENCODING)
+            except Exception as exc:
+                raise TokenizerUnavailable from exc
+        return _encoder_cache
+
+
+def warm_encoder() -> None:
+    _encoder()
 
 
 def count_tokens(text: str) -> int:
-    return len(_encoder().encode(text))
+    return len(_encoder().encode(text, disallowed_special=()))
 
 
 def compose_static_layers(app_instruction: str, instructions: str, tone: str) -> list[Layer]:
@@ -43,7 +62,7 @@ async def build_preview(session: AsyncSession, app_id: UUID, instructions: str, 
     app = await repo.get_app(session, app_id)
     if app is None:
         raise AppNotFound
-    layers = compose_static_layers(app.general_instruction, instructions, tone)
+    layers = await asyncio.to_thread(compose_static_layers, app.general_instruction, instructions, tone)
     return PromptPreview(
         layers=[LayerRead(name=la.name, text_chars=len(la.text), tokens=la.tokens) for la in layers],
         total_tokens=sum(la.tokens for la in layers),

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -12,6 +13,7 @@ from vap.core.config import Settings, get_settings
 from vap.core.logging import setup_logging
 from vap.core.tracing import init_tracing, shutdown_tracing
 from vap.db.engine import make_engine, make_session_factory
+from vap.services.prompt_service import TokenizerUnavailable, warm_encoder
 
 log = structlog.get_logger()
 
@@ -27,6 +29,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
         app.state.langfuse = await init_tracing(settings)
+        try:
+            await asyncio.to_thread(warm_encoder)
+        except TokenizerUnavailable:
+            log.warning("tokenizer.warm_failed")
         log.info("app.started", env=settings.env)
         yield
         await shutdown_tracing(app.state.langfuse)

@@ -13,3 +13,5 @@ async def prompt_preview(data: PromptPreviewRequest, session: SessionDep) -> Pro
         return await prompt_service.build_preview(session, data.app_id, data.instructions, data.tone)
     except app_service.AppNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "App not found") from exc
+    except prompt_service.TokenizerUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Tokenizer unavailable") from exc
