@@ -1,0 +1,135 @@
+"""Sarvam streaming TTS adapter (D-TTS-1..6): linear16 PCM, one socket per agent, flush per sentence."""
+
+import asyncio
+import base64
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, suppress
+from typing import Any
+
+import structlog
+from pydantic import SecretStr
+from sarvamai import AsyncSarvamAI
+
+from vap.voice.protocols import (
+    MAX_TTS_CHARS,
+    TtsAudio,
+    TtsConfig,
+    TtsEvent,
+    TtsFactory,
+    TtsSegmentDone,
+    TtsSession,
+)
+
+log = structlog.get_logger()
+
+KEEPALIVE_S = 30.0  # the server closes an idle socket at 60 s (D-TTS-2)
+
+Connect = Callable[[TtsConfig], AbstractAsyncContextManager[Any]]
+
+
+def _sdk_connect(client: AsyncSarvamAI) -> Connect:
+    def connect(cfg: TtsConfig) -> AbstractAsyncContextManager[Any]:
+        return client.text_to_speech_streaming.connect(model=cfg.model, send_completion_event=True)  # type: ignore[arg-type]
+
+    return connect
+
+
+def _configure_kwargs(cfg: TtsConfig) -> dict[str, Any]:
+    kw: dict[str, Any] = {
+        "target_language_code": cfg.language_code,
+        "speaker": cfg.speaker,
+        "speech_sample_rate": cfg.sample_rate,
+        "output_audio_codec": "linear16",
+    }
+    optional = {"pace": cfg.pace, "pitch": cfg.pitch, "loudness": cfg.loudness}
+    kw.update({k: v for k, v in optional.items() if v is not None})
+    return kw
+
+
+class SarvamTtsSession:
+    def __init__(self, cfg: TtsConfig, connect: Connect) -> None:
+        self._cfg, self._connect = cfg, connect
+        self._queue: asyncio.Queue[TtsEvent | None] = asyncio.Queue()
+        self._ws: Any = None
+        self._stack = AsyncExitStack()
+        self._tasks: list[asyncio.Task[None]] = []
+        self._pending = 0  # flushed sentences still waiting for their completion event
+
+    async def speak(self, text: str) -> None:
+        if len(text) >= MAX_TTS_CHARS:
+            raise ValueError(f"tts text must be under {MAX_TTS_CHARS} chars, got {len(text)}")
+        ws = self._ws or await self._open()
+        self._pending += 1
+        await ws.convert(text)
+        await ws.flush()  # D-TTS-4: without it short sentences never synthesise
+
+    async def reconfigure(self, cfg: TtsConfig) -> None:
+        await self._drop()
+        self._cfg = cfg
+        self._queue = asyncio.Queue()  # stale audio from the old socket must not play
+
+    async def audio(self) -> AsyncIterator[TtsEvent]:
+        queue = self._queue
+        while (ev := await queue.get()) is not None:
+            yield ev
+
+    async def close(self) -> None:
+        await self._drop()
+        self._queue.put_nowait(None)
+
+    async def _open(self) -> Any:
+        await self._drop()
+        ws = await self._stack.enter_async_context(self._connect(self._cfg))
+        await ws.configure(**_configure_kwargs(self._cfg))
+        self._ws = ws
+        self._tasks = [
+            asyncio.create_task(self._read(ws, self._queue)),
+            asyncio.create_task(self._keepalive(ws)),
+        ]
+        return ws
+
+    async def _drop(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        for task in self._tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+        self._tasks, self._ws, self._pending = [], None, 0
+        with suppress(Exception):
+            await self._stack.aclose()
+        self._stack = AsyncExitStack()
+
+    async def _keepalive(self, ws: Any) -> None:
+        while True:
+            await asyncio.sleep(KEEPALIVE_S)
+            await ws.ping()
+
+    async def _read(self, ws: Any, queue: "asyncio.Queue[TtsEvent | None]") -> None:
+        try:
+            while True:
+                msg = await ws.recv()
+                if msg.type == "audio":
+                    queue.put_nowait(TtsAudio(base64.b64decode(msg.data.audio)))
+                elif msg.type == "event" and msg.data.event_type == "final":
+                    self._pending = max(0, self._pending - 1)
+                    queue.put_nowait(TtsSegmentDone())
+                elif msg.type == "error":
+                    log.warning("tts_provider_error", code=getattr(msg.data, "code", None))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - socket ended; the next speak reconnects
+            log.warning("tts_socket_closed", error=type(exc).__name__)
+        if self._ws is ws:
+            self._ws = None
+            for _ in range(self._pending):  # unblock a turn waiting on sentences that will never finish
+                queue.put_nowait(TtsSegmentDone())
+            self._pending = 0
+
+
+def sarvam_tts_factory(api_key: SecretStr, connect: Connect | None = None) -> TtsFactory:
+    use = connect or _sdk_connect(AsyncSarvamAI(api_subscription_key=api_key.get_secret_value()))
+
+    async def factory(cfg: TtsConfig) -> TtsSession:
+        return SarvamTtsSession(cfg, use)
+
+    return factory

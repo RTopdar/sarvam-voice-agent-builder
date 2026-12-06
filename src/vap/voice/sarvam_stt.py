@@ -1,0 +1,135 @@
+"""Sarvam realtime STT adapter (D-STT-1..6): manual endpointing, gated audio, lazy connect."""
+
+import asyncio
+import base64
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, suppress
+from typing import Any
+
+import structlog
+from pydantic import SecretStr
+from sarvamai import AsyncSarvamAI
+from sarvamai.types import RealtimeAudioInput, RealtimeEnd, RealtimeSpeechEnd, RealtimeSpeechStart
+
+from vap.voice.protocols import SttClosed, SttConfig, SttEvent, SttFactory, SttFinal, SttPartial, SttSession
+
+log = structlog.get_logger()
+
+MODEL = "saaras:v4"
+MAX_FRAME_BYTES = 16000  # per-frame cap on stream_type=fast
+CLOSE_WAIT_S = 3.0
+
+Connect = Callable[[SttConfig], AbstractAsyncContextManager[Any]]
+
+
+def _sdk_connect(client: AsyncSarvamAI) -> Connect:
+    def connect(cfg: SttConfig) -> AbstractAsyncContextManager[Any]:
+        extra: dict[str, Any] = {"keyterms": json.dumps(list(cfg.keyterms))} if cfg.keyterms else {}
+        return client.speech_to_text_realtime_streaming.connect(
+            language_code=cfg.language_code,
+            model=MODEL,
+            sample_rate=str(cfg.sample_rate),
+            stream_type=cfg.stream_type,  # type: ignore[arg-type]
+            endpointing="manual",
+            **extra,
+        )
+
+    return connect
+
+
+class SarvamSttSession:
+    """One lazily opened socket at a time; a dropped socket reconnects on the next begin_utterance."""
+
+    def __init__(self, cfg: SttConfig, connect: Connect) -> None:
+        self.closed = False
+        self._cfg, self._connect = cfg, connect
+        self._queue: asyncio.Queue[SttEvent | None] = asyncio.Queue()
+        self._ws: Any = None
+        self._stack = AsyncExitStack()
+        self._reader: asyncio.Task[None] | None = None
+        self._begun = 0  # utterance ids stay unique across reconnects
+
+    async def begin_utterance(self) -> None:
+        ws = self._ws or await self._open()
+        await ws.send_realtime_speech_start(RealtimeSpeechStart())
+        self._begun += 1
+
+    async def send_audio(self, pcm: bytes) -> None:
+        for i in range(0, len(pcm), MAX_FRAME_BYTES):
+            if self._ws is None:  # socket died mid-utterance: the SttClosed event already told the caller
+                return
+            b64 = base64.b64encode(pcm[i : i + MAX_FRAME_BYTES]).decode()
+            await self._ws.send_realtime_audio_input(RealtimeAudioInput(audio=b64))
+
+    async def end_utterance(self) -> None:
+        if self._ws is not None:
+            await self._ws.send_realtime_speech_end(RealtimeSpeechEnd())
+
+    async def events(self) -> AsyncIterator[SttEvent]:
+        while (ev := await self._queue.get()) is not None:
+            yield ev
+
+    async def close(self) -> None:
+        self.closed = True
+        if self._ws is not None and self._reader is not None:
+            with suppress(Exception):
+                await self._ws.send_realtime_end(RealtimeEnd())
+            await asyncio.wait([self._reader], timeout=CLOSE_WAIT_S)  # session.end carries the billed seconds
+        await self._drop()
+        self._queue.put_nowait(None)
+
+    async def _open(self) -> Any:
+        await self._drop()
+        ws = await self._stack.enter_async_context(self._connect(self._cfg))
+        self._ws = ws
+        self._reader = asyncio.create_task(self._read(ws, self._begun))
+        return ws
+
+    async def _drop(self) -> None:
+        if self._reader is not None:
+            self._reader.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._reader
+        self._ws, self._reader = None, None
+        with suppress(Exception):
+            await self._stack.aclose()
+        self._stack = AsyncExitStack()
+
+    async def _read(self, ws: Any, base_id: int) -> None:
+        billed: float | None = None
+        error: str | None = None
+        try:
+            while True:
+                msg = await ws.recv()
+                match msg.event:
+                    case "transcript.partial":
+                        self._queue.put_nowait(SttPartial(base_id + msg.utterance_idx, msg.text))
+                    case "transcript.final":
+                        self._queue.put_nowait(
+                            SttFinal(base_id + msg.utterance_idx, msg.text, getattr(msg, "language", None))
+                        )
+                    case "session.end":
+                        billed = msg.audio_duration_s
+                        break  # the server keeps the socket open after session.end
+                    case "error":
+                        log.warning("stt_provider_error", code=msg.code, fatal=msg.is_fatal)
+                        error = msg.code if msg.is_fatal else error
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - any socket end closes this connection
+            if billed is None and error is None:
+                error = type(exc).__name__
+                log.warning("stt_socket_closed", error=error)
+        if self._ws is ws:
+            self._ws = None
+        self._queue.put_nowait(SttClosed(billed, error))
+
+
+def sarvam_stt_factory(api_key: SecretStr, connect: Connect | None = None) -> SttFactory:
+    use = connect or _sdk_connect(AsyncSarvamAI(api_subscription_key=api_key.get_secret_value()))
+
+    async def factory(cfg: SttConfig) -> SttSession:
+        return SarvamSttSession(cfg, use)
+
+    return factory
