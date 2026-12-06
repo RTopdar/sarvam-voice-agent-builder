@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, Strict, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from vap.schemas.base import StrictModel
 
@@ -25,7 +25,6 @@ class AppUpdate(StrictModel):
     name: AppName | None = None
     general_instruction: GeneralInstruction | None = None
     default_language: LanguageCode | None = None
-    orchestrator_agent_id: Annotated[UUID, Strict(False)] | None = None
     history_window: HistoryWindow | None = None
 
     @model_validator(mode="after")

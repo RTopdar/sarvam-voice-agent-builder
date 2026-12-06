@@ -69,13 +69,14 @@ async def _load(session: AsyncSession, app_id: UUID) -> App:
 async def _to_reads(session: AsyncSession, apps: Sequence[App]) -> list[AppRead]:
     counts = await repo.count_active_agents(session, [app.id for app in apps])
     orchestrator_ids = [a.orchestrator_agent_id for a in apps if a.orchestrator_agent_id]
-    active_ids = await repo.active_agent_ids(session, orchestrator_ids)
+    owners = await repo.orchestrator_owners(session, orchestrator_ids)
     return [
         AppRead.model_validate(
             {
                 **app.model_dump(),
                 "agent_count": counts.get(app.id, 0),
-                "ready": app.orchestrator_agent_id in active_ids,
+                "ready": app.orchestrator_agent_id is not None
+                and owners.get(app.orchestrator_agent_id) == app.id,
             }
         )
         for app in apps

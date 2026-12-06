@@ -31,12 +31,15 @@ async def count_active_agents(session: AsyncSession, app_ids: Iterable[UUID]) ->
         .where(col(Agent.app_id).in_(list(app_ids)), col(Agent.is_active).is_(True))
         .group_by(col(Agent.app_id))
     )
-    rows: Sequence[tuple[UUID, int]] = (await session.execute(query)).tuples().all()
+    rows: Sequence[tuple[UUID, int]] = (await session.execute(query)).all()
     return dict(rows)
 
 
-async def active_agent_ids(session: AsyncSession, agent_ids: Iterable[UUID]) -> set[UUID]:
-    query = select(Agent.id).where(
-        col(Agent.id).in_(list(agent_ids)), col(Agent.is_active).is_(True)
+async def orchestrator_owners(session: AsyncSession, agent_ids: Iterable[UUID]) -> dict[UUID, UUID]:
+    query = select(Agent.id, Agent.app_id).where(
+        col(Agent.id).in_(list(agent_ids)),
+        col(Agent.is_active).is_(True),
+        col(Agent.is_orchestrator).is_(True),
     )
-    return set((await session.execute(query)).scalars().all())
+    rows = (await session.execute(query)).all()
+    return dict(rows)
