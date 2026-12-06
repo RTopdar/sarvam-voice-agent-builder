@@ -62,7 +62,7 @@ Framework rules: LangChain only (`create_agent` + middleware via `langchain-sarv
 ## Open Decisions
 
 - **RESOLVED:** Sarvam realtime STT does emit partial transcripts. Verified from the SDK and docs, not against the live API (schema recorded in the spec). Live confirmation still pending for plan 2.
-- **IMPLEMENTED, NOT LIVE-VERIFIED:** token usage on streams comes from `stream_options.include_usage` on `ChatSarvam` (used by the latency probe, unit-tested with the real chunk shape). A live probe must confirm `tokens_per_s` is non-null.
+- **RESOLVED (live-verified 2026-12-06):** `ChatSarvam` streaming emits usage by default on a trailing empty-content chunk; do NOT pass `stream_options` (the Sarvam SDK rejects it). The latency probe reads it, so `tokens_per_s` is real (conversations model ~418 tok/s, `sarvam-105b` ~254 tok/s in one dev-machine run).
 - Still unverified Sarvam facts: raw `usage` cached/reasoning token fields via `langchain-sarvam`; realtime STT billing basis (audio sent vs speech only); realtime STT connect latency vs keep-alive.
 - Real Langfuse keys not yet configured; trace export unverified against the UI.
 - No Sarvam pricing/usage API: prices live in our `price` table, costs are "computed".
@@ -73,4 +73,4 @@ Framework rules: LangChain only (`create_agent` + middleware via `langchain-sarv
 
 - 2026-12-06: Base app built (auth, SQLModel schemas, structlog, Langfuse request tracing, Alembic, tests). Agent-docs template and OKF `doc/` bundles added.
 - 2026-12-06: Design spec and plan 1 (admin foundation) written; AGENTS.md rule 5 amended (admin sees all, user data by `user_id`).
-- 2026-12-06: Plan 1 (admin foundation, tasks 1-14) built on `feat/admin-foundation`: admin models, API, prompt meter, price seed, CLI, latency probes, web admin UI, scripts. Plans 2-4 remain planned. Open Decisions: STT partial transcripts and `include_usage` marked resolved.
+- 2026-12-06: Plan 1 (admin foundation, tasks 1-14) built on `feat/admin-foundation`: admin models, API, prompt meter, price seed, CLI, latency probes, web admin UI, scripts. Plans 2-4 remain planned. Open Decisions: STT partial transcripts and usage-on-stream marked resolved (live-verified).

@@ -16,7 +16,7 @@ Admin-triggered measurement of chat model latency. Backs `POST /api/v1/admin/lat
 ## Behaviour
 
 - `measure_stream` times a streamed reply: first token, first content, end. The clock is injectable for tests.
-- Usage arrives on a trailing chunk (`stream_options.include_usage`). Completion tokens at the cap count as a truncation signal, because `langchain_sarvam` drops `finish_reason` on streams.
+- Usage arrives on a trailing chunk by default (do not pass `stream_options`; the Sarvam SDK rejects it). Completion tokens at the cap count as a truncation signal, because `langchain_sarvam` drops `finish_reason` on streams.
 - Calls run sequentially, since concurrency would distort timings. A process-wide lock allows one probe at a time, because each run spends real API quota.
 - Failures are recorded as data points (class name only, no message).
 - Probe constants (prompts, token cap 1024, timeouts) are in [core_constants](/doc/feature/core_constants.md).
