@@ -11,6 +11,7 @@ from vap.api.deps import SessionDep
 from vap.api.middleware import RequestContextMiddleware
 from vap.api.v1.router import api_router
 from vap.core.config import Settings, get_settings
+from vap.core.errors import register_error_handlers
 from vap.core.logging import setup_logging
 from vap.core.tracing import init_tracing, shutdown_tracing
 from vap.db.engine import make_engine, make_session_factory
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None if settings.env == "prod" else "/redoc",
         openapi_url=None if settings.env == "prod" else "/openapi.json",
     )
+    register_error_handlers(app)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router)
 

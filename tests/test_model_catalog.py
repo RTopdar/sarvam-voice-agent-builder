@@ -92,7 +92,7 @@ async def test_upstream_failure_no_cache_raises_and_route_502(
         await make(Upstream(status=503)).get()
     r = await client.get(URL, headers=admin_headers)
     assert r.status_code == 502
-    assert r.json() == {"detail": "Sarvam model list unavailable"}
+    assert r.json()["detail"] == "Sarvam model list unavailable"
 
 
 async def test_concurrent_gets_single_upstream_call() -> None:

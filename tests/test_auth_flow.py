@@ -54,7 +54,7 @@ async def test_bad_password_and_unknown_user_same_401(client: AsyncClient) -> No
         "/api/v1/auth/login", data={"username": "ghost@example.com", "password": "nope-nope-nope"}
     )
     assert a.status_code == b.status_code == 401
-    assert a.json() == b.json()
+    assert a.json()["detail"] == b.json()["detail"]
 
 
 async def test_strict_validation(client: AsyncClient) -> None:

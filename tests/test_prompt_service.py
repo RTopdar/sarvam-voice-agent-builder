@@ -105,7 +105,7 @@ async def test_preview_503_when_tokenizer_unavailable(
     body = {"app_id": str(app.id), "instructions": "Help.", "tone": "Warm."}
     res = await client.post(URL, json=body, headers=admin_headers)
     assert res.status_code == 503
-    assert res.json() == {"detail": "Tokenizer unavailable"}
+    assert res.json()["detail"] == "Tokenizer unavailable"
 
 
 def test_warm_encoder_idempotent() -> None:

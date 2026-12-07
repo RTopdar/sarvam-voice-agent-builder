@@ -157,7 +157,7 @@ async def test_probe_without_key_503(
 ) -> None:
     _set_key(client, monkeypatch, None)  # a developer's .env may hold a real key
     r = await client.post(f"{URL}/probe", json={"model_ids": ["m"]}, headers=admin_headers)
-    assert (r.status_code, r.json()) == (503, {"detail": "SARVAM_API_KEY not configured"})
+    assert (r.status_code, r.json()["detail"]) == (503, "SARVAM_API_KEY not configured")
     assert await latency_stats(session, 1000, None, None, None, 7) == []
 
 
@@ -311,7 +311,7 @@ async def test_second_concurrent_probe_409(
     first = asyncio.create_task(client.post(f"{URL}/probe", json=body, headers=admin_headers))
     await started.wait()
     second = await client.post(f"{URL}/probe", json=body, headers=admin_headers)
-    assert (second.status_code, second.json()) == (409, {"detail": "A probe is already running"})
+    assert (second.status_code, second.json()["detail"]) == (409, "A probe is already running")
     release.set()
     assert (await first).status_code == 200
     third = await client.post(f"{URL}/probe", json=body, headers=admin_headers)
