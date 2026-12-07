@@ -2,6 +2,7 @@
 startup/shutdown hook that owns the shared resources: database engine, Sarvam clients, tokenizer, tracing."""
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # shortcut: per-process count; move to Postgres/Redis when running more than one worker
     app.state.active_calls = 0
     app.state.preauth_sockets = 0
+    app.state.user_calls = Counter()
     register_error_handlers(app)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router)

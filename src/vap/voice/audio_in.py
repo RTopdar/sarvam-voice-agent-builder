@@ -21,6 +21,8 @@ log = structlog.get_logger()
 # one resend of the whole utterance on a fresh connection; after that the utterance is given up
 RETRIES_PER_UTTERANCE = 1
 ABORT_CLOSE_TIMEOUT_S = 1.0
+# shortcut: speech past one minute is dropped from its utterance; split it into two if callers hit this
+MAX_UTTERANCE_BYTES = 60 * 16000 * 2
 
 
 @dataclass(frozen=True)
@@ -94,7 +96,7 @@ class AudioIn:
     def _reset_utterance(self) -> None:
         # caller audio lives only here, from speech start until its final; never logged or persisted
         self._utt: list[bytes] = []
-        self._open = self._ending = self._begun = self._end_sent = False
+        self._open = self._ending = self._begun = self._end_sent = self._truncated = False
         self._sent = self._retries = 0
 
     @property
@@ -124,7 +126,11 @@ class AudioIn:
                     self._utt, self._open = [ev.preroll], True
                     self._out.put_nowait(SpeechBegan(ev.at_ms))
                 case SpeechAudio():
-                    self._utt.append(ev.pcm)
+                    if self.buffered_bytes + len(ev.pcm) <= MAX_UTTERANCE_BYTES:
+                        self._utt.append(ev.pcm)
+                    elif not self._truncated:
+                        self._truncated = True
+                        log.warning("stt_utterance_truncated", max_bytes=MAX_UTTERANCE_BYTES)
                 case SpeechEnded():
                     self._ending = True
                     self._out.put_nowait(SpeechFinished(ev.at_ms, ev.last_voice_ms))

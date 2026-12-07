@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 
+from vap.voice import audio_in
 from vap.voice.audio_in import AudioIn, Final, InEvent, Partial, SpeechBegan, SpeechFinished, SttFailed
 from vap.voice.protocols import SttClosed, SttConfig, SttFinal, SttSession
 from vap.voice.stubs import StubStt
@@ -220,3 +221,11 @@ async def test_late_final_is_timed_from_its_own_end_of_speech() -> None:
     await asyncio.sleep(0.01)
     evs = await h.finish()
     assert [e.eos_to_final_ms for e in evs if isinstance(e, Final)] == [300]
+
+
+async def test_utterance_buffer_is_capped(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(audio_in, "MAX_UTTERANCE_BYTES", 40 * FRAME_BYTES)
+    h = Harness(pattern=lambda i: i >= 10)  # the caller never stops talking
+    await h.feed(200)
+    assert 0 < h.ai.buffered_bytes <= 40 * FRAME_BYTES
+    await h.finish()

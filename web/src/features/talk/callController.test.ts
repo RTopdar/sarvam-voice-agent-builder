@@ -101,7 +101,7 @@ describe("lifecycle fixes", () => {
 
   it.each([
     [4403, "not available for calls"],
-    [4429, "Too many calls"],
+    [4429, "too much audio"],
     [1011, "internal problem"],
   ])("close %i before ready fails with an actionable message and never retries", async (code, text) => {
     const { ctl, last } = setup();

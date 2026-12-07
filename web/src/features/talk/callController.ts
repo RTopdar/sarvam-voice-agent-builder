@@ -47,7 +47,7 @@ const CLOSE_MESSAGES: Record<number, string> = {
   4408: "The server did not receive credentials in time. Retry.",
   4413: "Audio frame too large; the call was closed. Retry.",
   1011: "The voice service had an internal problem. Wait a moment, then start a new call.",
-  4429: "Too many calls are in progress right now. Try again in a moment.",
+  4429: "Too many calls or too much audio at once, so the server closed the call. End other calls and try again in a moment.",
 };
 // Only a dropped network is worth retrying: every other close may already have created a conversation.
 const NETWORK_CLOSES = new Set([1001, 1006, 1015]);

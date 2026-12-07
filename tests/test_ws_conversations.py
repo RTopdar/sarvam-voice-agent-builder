@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import threading
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from tests.fakes.chat import content
 from tests.fakes.pipeline import SpyChat
 from tests.ws_driver import WsConn, connect
 
+from vap.api.v1 import ws_conversations
 from vap.core.config import get_settings
 from vap.core.security import hash_password
 from vap.main import create_app
@@ -316,3 +318,55 @@ async def test_unconfigured_voice_tells_the_caller_why_before_1011(env: Env) -> 
         assert isinstance(ev, dict) and ev["type"] == "error"
         assert ev["message"] == "Voice is not configured: set SARVAM_API_KEY and restart"
         assert await conn.closed() == 1011
+
+
+async def test_vad_model_loads_off_the_event_loop(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    loaded_on: list[threading.Thread] = []
+
+    def fake_silero():  # type: ignore[no-untyped-def]
+        loaded_on.append(threading.current_thread())
+        return lambda _frame: 0.0
+
+    monkeypatch.setattr(ws_conversations, "silero_prob", fake_silero)
+    async with connect(env.app, PATH) as conn:
+        await ready(conn, env)
+        await until(conn, "turn.done")
+    assert loaded_on and loaded_on[0] is not threading.main_thread()
+
+
+# 16000 bytes of 16 kHz PCM16 is half a second of audio
+HALF_SECOND = bytes(16000)
+
+
+async def test_audio_far_ahead_of_real_time_closes_4429(env: Env) -> None:
+    async with connect(env.app, PATH) as conn:
+        await ready(conn, env)
+        await until(conn, "turn.done")
+        for _ in range(20):  # ten seconds at once
+            await conn.send_bytes(HALF_SECOND)
+        assert await conn.closed() == 4429
+
+
+async def test_a_short_audio_burst_is_tolerated(env: Env) -> None:
+    async with connect(env.app, PATH) as conn:
+        await ready(conn, env)
+        await until(conn, "turn.done")
+        for _ in range(4):  # two seconds of backlog after a network stall
+            await conn.send_bytes(HALF_SECOND)
+        await conn.send_json({"type": "end"})
+        assert await conn.closed() == 1000
+
+
+async def test_per_user_call_cap_closes_4429_and_is_released(env: Env) -> None:
+    env.tune(voice_max_calls_per_user=1)
+    async with connect(env.app, PATH) as first:
+        await ready(first, env)
+        await until(first, "turn.done")
+        async with connect(env.app, PATH) as second:
+            await second.send_json(env.auth())
+            assert await second.closed() == 4429
+        await first.send_json({"type": "end"})
+        await first.closed()
+    assert not env.app.state.user_calls
+    async with connect(env.app, PATH) as again:
+        await ready(again, env)

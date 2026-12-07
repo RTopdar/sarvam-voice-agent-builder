@@ -17,6 +17,7 @@ from tests.fakes.pipeline import CALLER_NAME, TRANSFER_ARGS, FakeLangfuse, SpyCh
 from tests.test_ws_conversations import PATH, Env, until
 from tests.ws_driver import WsConn, connect
 
+from vap.api.v1 import ws_conversations
 from vap.core.config import get_settings
 from vap.core.security import hash_password
 from vap.main import create_app
@@ -34,8 +35,9 @@ CONFIRM = "As per the info I received, you want a refund for order 77, am I corr
 
 @pytest.fixture
 async def call(
-    session_factory: async_sessionmaker[AsyncSession],
+    session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[tuple[Env, dict[str, SpyChat], FakeLangfuse]]:
+    monkeypatch.setattr(ws_conversations, "AUDIO_AHEAD_S", 600.0)  # this test streams audio instantly
     async with session_factory() as s:
         await seed_prices(s)
         app = App(name="Acme", slug="acme")

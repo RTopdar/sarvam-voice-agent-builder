@@ -1,7 +1,8 @@
 """Voice call WebSocket: first-message auth, then audio frames in, JSON events and audio frames out.
 
 Close codes: 1000 normal, 4400 first message not auth, 4401 bad/expired token, 4403 app not ready,
-4408 auth timeout, 4413 frame too large, 4429 too many calls, 4000 max duration, 4001 idle, 1011 error.
+4408 auth timeout, 4413 frame too large, 4429 too many calls (or audio far faster than real time),
+4000 max duration, 4001 idle, 1011 error.
 Tokens and audio are never logged.
 """
 
@@ -26,7 +27,7 @@ from vap.schemas.ws import AuthMsg, AuthRefreshMsg, EndMsg, client_msg_adapter
 from vap.services.call_service import AppNotReady, start_call
 from vap.voice.audio_in import AudioIn
 from vap.voice.protocols import SttConfig
-from vap.voice.vad import VadConfig, VadGate, silero_prob
+from vap.voice.vad import SAMPLE_RATE, SpeechProb, VadConfig, VadGate, silero_prob
 
 log = structlog.get_logger()
 router = APIRouter()
@@ -35,6 +36,9 @@ REASON_CODES = {
     "client_end": 1000, "max_duration": 4000, "idle": 4001, "auth_expired": 4401, "server_error": 1011,
 }  # fmt: skip
 Outcome = tuple[int, str]  # (close code, ended reason)
+AUDIO_BYTES_PER_S = SAMPLE_RATE * 2
+# how far caller audio may run ahead of the clock: room for network stalls followed by a burst
+AUDIO_AHEAD_S = 3.0
 
 
 @dataclass
@@ -108,6 +112,7 @@ async def _send(ws: WebSocket, ev: ServerEvent | bytes) -> None:
 
 
 async def _receive_loop(ws: WebSocket, session: CallSession, auth: _Auth, settings: Settings) -> Outcome:
+    started, received = time.monotonic(), 0
     while True:
         msg = await ws.receive()
         if msg["type"] == "websocket.disconnect":
@@ -116,6 +121,9 @@ async def _receive_loop(ws: WebSocket, session: CallSession, auth: _Auth, settin
         if len(data if data is not None else (text or "").encode()) > settings.voice_max_frame_bytes:
             return 4413, "client_end"  # CallReason has no value for a client protocol fault
         if data is not None:
+            received += len(data)
+            if received / AUDIO_BYTES_PER_S > time.monotonic() - started + AUDIO_AHEAD_S:
+                return 4429, "client_end"
             await session.on_audio(data)
             continue
         try:
@@ -173,7 +181,7 @@ async def _session_closed(session: CallSession) -> Outcome:
     return REASON_CODES.get(reason, 1011), reason
 
 
-def _build_session(ws: WebSocket, settings: Settings, call: CallState, user: User) -> CallSession:
+def _build_session(ws: WebSocket, settings: Settings, call: CallState, prob: SpeechProb) -> CallSession:
     state = ws.app.state
     stt, tts, chat = state.providers
     tracer = CallTracer(state.langfuse, call.conversation_id, call.caller)
@@ -183,7 +191,7 @@ def _build_session(ws: WebSocket, settings: Settings, call: CallState, user: Use
         settings.vad_threshold, settings.vad_preroll_ms, settings.vad_hangover_ms, settings.vad_min_speech_ms
     )
     stt_cfg = SttConfig(call.caller.language, stream_type=settings.stt_stream_type)
-    audio_in = AudioIn(VadGate(vad_cfg, silero_prob()), stt, stt_cfg, clock=deps.clock)
+    audio_in = AudioIn(VadGate(vad_cfg, prob), stt, stt_cfg, clock=deps.clock)
 
     async def send(ev: ServerEvent | bytes) -> None:
         await _send(ws, ev)
@@ -197,13 +205,15 @@ async def _run_call(ws: WebSocket, settings: Settings, user: User, msg: AuthMsg,
         message = "Voice is not configured: set SARVAM_API_KEY and restart"
         await _send(ws, ErrorEv(code="internal", message=message))
         raise _Closing(1011)
+    # loading the model reads from disk, so it runs off the loop; before start_call so a failure leaves no row
+    prob = await asyncio.to_thread(silero_prob)
     try:
         async with state.session_factory() as db:
             call = await start_call(db, user, msg.app_id)
     except AppNotReady:
         raise _Closing(4403) from None
     structlog.contextvars.bind_contextvars(conversation_id=str(call.conversation_id), user_id=str(user.id))
-    session = _build_session(ws, settings, call, user)
+    session = _build_session(ws, settings, call, prob)
     auth = _Auth(user.id, exp)
     tasks: list[asyncio.Task[Outcome]] = []
     code, reason = 1011, "server_error"
@@ -251,12 +261,19 @@ async def conversations_ws(ws: WebSocket) -> None:
         state.preauth_sockets -= 1
         preauth = False
         state.active_calls += 1  # only authenticated callers take a call slot
+        state.user_calls[user.id] += 1
         try:
-            if state.active_calls > settings.voice_max_concurrent_calls:
+            if (
+                state.active_calls > settings.voice_max_concurrent_calls
+                or state.user_calls[user.id] > settings.voice_max_calls_per_user
+            ):
                 raise _Closing(4429)
             code = await _run_call(ws, settings, user, msg, exp)
         finally:
             state.active_calls -= 1
+            state.user_calls[user.id] -= 1
+            if not state.user_calls[user.id]:
+                del state.user_calls[user.id]
     except _Closing as closing:
         code = closing.code
     except Exception as exc:  # noqa: BLE001
