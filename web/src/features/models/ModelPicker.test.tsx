@@ -33,7 +33,7 @@ it("price shown per 1M tokens from decimal strings", async () => {
 it("model picker shows banner on 502", async () => {
   stubApi({ "GET /admin/models": () => json({ detail: "Sarvam model list unavailable" }, 502), "GET /admin/latency": () => json([]) });
   mount();
-  expect(await screen.findByText(/model list unavailable/i)).toBeInTheDocument();
+  expect(await screen.findByText(/model list unavailable/i, {}, { timeout: 3000 })).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: /m-known/ })).toBeChecked();
 });
 

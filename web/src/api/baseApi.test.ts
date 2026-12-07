@@ -154,3 +154,26 @@ it("a hung refresh times out without logging out", async () => {
     vi.useRealTimers();
   }
 });
+
+it("GET retries transient 5xx then succeeds", async () => {
+  let n = 0;
+  const { ping } = setup(() => (++n < 3 ? json(503) : json(200, { ok: 1 })));
+  expect((await ping(1)).data).toEqual({ ok: 1 });
+  expect(count("/ping/1")).toBe(3);
+});
+
+it("GET does not retry 4xx", async () => {
+  const { ping } = setup(() => json(404));
+  expect((await ping(1)).isError).toBe(true);
+  expect(count("/ping/1")).toBe(1);
+});
+
+it("writes are never retried", async () => {
+  const { store } = setup(() => json(503));
+  const ep = baseApi.injectEndpoints({
+    overrideExisting: true,
+    endpoints: (b) => ({ poke: b.mutation<unknown, void>({ query: () => ({ url: "/poke", method: "POST" }) }) }),
+  });
+  await store.dispatch(ep.endpoints.poke.initiate());
+  expect(count("/poke")).toBe(1);
+});

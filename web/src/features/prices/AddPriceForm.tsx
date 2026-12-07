@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Alert, Button, MenuItem, Stack } from "@mui/material";
 import { useState } from "react";
 import { useForm, useWatch, type FieldPath } from "react-hook-form";
-import { applyServerError } from "../../lib/apiError";
+import { applyServerError, errorStatus } from "../../lib/apiError";
 import { TextInput } from "../../lib/fields";
 import { UNIT_INFO, toPerUnit } from "../../lib/format";
 import { useCreatePriceMutation } from "./pricesApi";
@@ -23,7 +23,7 @@ export function AddPriceForm({ onDone }: { onDone?: () => void }) {
       effective_from: v.effective_from, effective_to: v.effective_to || null, source_note: v.source_note,
     });
     if (!res.error) { reset(defaults); return onDone?.(); }
-    if ((res.error as { status?: number }).status === 409) return setError("effective_from", { type: "server", message: DUPLICATE_PRICE });
+    if (errorStatus(res.error) === 409) return setError("effective_from", { type: "server", message: DUPLICATE_PRICE });
     // Server field names differ from form names for the value field.
     setMessage(applyServerError(res.error, (n, e) => setError(((n as string) === "inr_per_unit" ? "value" : n) as FieldPath<PriceForm>, e), (p) => PRICE_FIELD_PATHS.has(p)));
   };

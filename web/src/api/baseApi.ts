@@ -1,7 +1,7 @@
-import { createApi, fetchBaseQuery, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
+import { createApi, fetchBaseQuery, retry, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { authReplaced, loadAuth, loggedOut, tokensReceived, type AuthState, type TokenPair } from "../features/auth/authSlice";
 
-const rawBaseQuery = fetchBaseQuery({
+const fetchQuery = fetchBaseQuery({
   baseUrl: `${location.origin}/api/v1`,
   prepareHeaders: (headers, { getState }) => {
     const token = (getState() as { auth: AuthState }).auth.accessToken;
@@ -9,6 +9,20 @@ const rawBaseQuery = fetchBaseQuery({
     return headers;
   },
 });
+
+// Retry only idempotent reads, and only on network/5xx failures; writes and 4xx surface the first error.
+const isTransient = (status: unknown) =>
+  status === "FETCH_ERROR" || status === "TIMEOUT_ERROR" || (typeof status === "number" && status >= 500);
+const retryingFetch: typeof fetchQuery = retry(
+  async (args, api, extra) => {
+    const result = await fetchQuery(args, api, extra);
+    if (result.error && !isTransient(result.error.status)) retry.fail(result.error);
+    return result;
+  },
+  { maxRetries: 2, backoff: async (attempt) => new Promise((r) => setTimeout(r, 200 * 2 ** attempt)) },
+);
+const rawBaseQuery: typeof fetchQuery = (args, api, extra) =>
+  (typeof args === "string" || (args.method ?? "GET").toUpperCase() === "GET" ? retryingFetch : fetchQuery)(args, api, extra);
 
 const AUTH_PATHS = ["/auth/login", "/auth/refresh", "/auth/logout"];
 const pathOf = (a: string | FetchArgs) => (typeof a === "string" ? a : a.url);

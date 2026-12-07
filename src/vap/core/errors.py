@@ -18,7 +18,7 @@ BUSY_MESSAGE = "The service is temporarily busy. Please try again in a moment."
 _HTTP_CODES = {
     400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
     405: "method_not_allowed", 409: "conflict", 422: "validation_error", 429: "rate_limited",
-    502: "bad_gateway", 503: "service_unavailable",
+    502: "bad_gateway",
 }  # fmt: skip
 
 
@@ -68,7 +68,7 @@ def register_error_handlers(app: FastAPI) -> None:
         message = exc.detail if isinstance(exc.detail, str) else "Request failed"
         code = _HTTP_CODES.get(exc.status_code, "server_error" if exc.status_code >= 500 else "error")
         return _respond(
-            request, exc.status_code, code, message, retryable=exc.status_code in (429, 503),
+            request, exc.status_code, code, message, retryable=exc.status_code == 429,
             headers=exc.headers, detail=exc.detail,
         )  # fmt: skip
 
