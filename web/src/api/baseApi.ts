@@ -1,4 +1,4 @@
-import { createApi, fetchBaseQuery, retry, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
+import { createApi, fetchBaseQuery, retry, type BaseQueryApi, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { authReplaced, loadAuth, loggedOut, tokensReceived, type AuthState, type TokenPair } from "../features/auth/authSlice";
 
 const fetchQuery = fetchBaseQuery({
@@ -36,6 +36,39 @@ let refreshing: Promise<RefreshOutcome> | null = null;
 const withRefreshLock = <T>(fn: () => Promise<T>): Promise<T> =>
   navigator.locks ? navigator.locks.request("vap-refresh", fn) : fn();
 
+type Api = Pick<BaseQueryApi, "getState" | "dispatch" | "signal" | "abort" | "endpoint" | "type" | "extra" | "forced">;
+const authOf = (api: Api) => (api.getState() as { auth: AuthState }).auth;
+
+function singleFlightRefresh(api: Api, extra: object): Promise<RefreshOutcome> {
+  refreshing ??= (async (): Promise<RefreshOutcome> => {
+    try {
+      return await withRefreshLock(async (): Promise<RefreshOutcome> => {
+        // Another tab may have rotated the token while we waited for the lock.
+        const stored = loadAuth();
+        if (stored.refreshToken && stored.refreshToken !== authOf(api).refreshToken) {
+          api.dispatch(authReplaced(stored));
+          return "ok";
+        }
+        const refreshToken = authOf(api).refreshToken;
+        if (!refreshToken) return "dead";
+        const r = await rawBaseQuery(
+          { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken }, timeout: REFRESH_TIMEOUT_MS },
+          api,
+          extra,
+        );
+        if (r.data) {
+          api.dispatch(tokensReceived(r.data as TokenPair));
+          return "ok";
+        }
+        return r.error?.status === 401 || r.error?.status === 403 ? "dead" : "failed";
+      });
+    } finally {
+      queueMicrotask(() => (refreshing = null));
+    }
+  })();
+  return refreshing;
+}
+
 export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
@@ -53,34 +86,7 @@ export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, Fetch
   }
   if (auth().accessToken !== sentToken) return retryOnce();
 
-  refreshing ??= (async (): Promise<RefreshOutcome> => {
-    try {
-      return await withRefreshLock(async (): Promise<RefreshOutcome> => {
-        // Another tab may have rotated the token while we waited for the lock.
-        const stored = loadAuth();
-        if (stored.refreshToken && stored.refreshToken !== auth().refreshToken) {
-          api.dispatch(authReplaced(stored));
-          return "ok";
-        }
-        const refreshToken = auth().refreshToken;
-        if (!refreshToken) return "dead";
-        const r = await rawBaseQuery(
-          { url: "/auth/refresh", method: "POST", body: { refresh_token: refreshToken }, timeout: REFRESH_TIMEOUT_MS },
-          api,
-          extra,
-        );
-        if (r.data) {
-          api.dispatch(tokensReceived(r.data as TokenPair));
-          return "ok";
-        }
-        return r.error?.status === 401 || r.error?.status === 403 ? "dead" : "failed";
-      });
-    } finally {
-      queueMicrotask(() => (refreshing = null));
-    }
-  })();
-
-  const outcome = await refreshing;
+  const outcome = await singleFlightRefresh(api, extra);
   if (outcome === "failed") return result;
   if (outcome === "dead") {
     api.dispatch(loggedOut());
@@ -101,3 +107,16 @@ export const baseApi = createApi({
   tagTypes: ["App", "Agent", "Template", "Price", "Model", "Latency"],
   endpoints: () => ({}),
 });
+
+let host: Pick<Api, "getState" | "dispatch"> | null = null;
+/** Lets non-RTK callers (the call socket) refresh the access token; called once from the store module. */
+export const bindRefreshHost = (h: Pick<Api, "getState" | "dispatch">) => (host = h);
+
+/** Returns a fresh access token, or null when the session is gone or the refresh could not complete. */
+export async function refreshAccessToken(): Promise<string | null> {
+  if (!host) return null;
+  const api: Api = { ...host, signal: new AbortController().signal, abort: () => {}, endpoint: "refreshAccessToken", type: "mutation", forced: true, extra: {} };
+  const outcome = await singleFlightRefresh(api, {});
+  if (outcome === "dead") host.dispatch(loggedOut());
+  return outcome === "ok" ? authOf(api).accessToken : null;
+}

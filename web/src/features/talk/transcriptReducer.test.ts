@@ -1,0 +1,45 @@
+import type { ServerEvent } from "./callEvents";
+import { emptyTranscript, transcriptReducer, type TranscriptState } from "./transcriptReducer";
+
+const run = (evs: ServerEvent[]): TranscriptState => evs.reduce(transcriptReducer, emptyTranscript);
+const T = "t1", A = "a1";
+const delta = (text: string, agent = A, turn = T): ServerEvent => ({ type: "agent.text.delta", turn_id: turn, agent_id: agent, text });
+
+it("partial replaces previous partial", () => {
+  const s = run([
+    { type: "transcript.partial", utterance_id: 1, text: "hel" },
+    { type: "transcript.partial", utterance_id: 1, text: "hello" },
+  ]);
+  expect(s.partial).toBe("hello");
+  expect(s.items).toEqual([]);
+});
+
+it("final appends and clears partial", () => {
+  const s = run([
+    { type: "transcript.partial", utterance_id: 1, text: "hel" },
+    { type: "transcript.final", utterance_id: 1, text: "hello", language: "en-IN" },
+  ]);
+  expect(s.partial).toBeNull();
+  expect(s.items).toMatchObject([{ kind: "caller", text: "hello" }]);
+});
+
+it("agent deltas concatenate per turn and agent", () => {
+  const s = run([delta("Hi"), delta(" there"), delta("Bye", "a2"), delta("!", A, "t2")]);
+  expect(s.items).toMatchObject([{ text: "Hi there" }, { text: "Bye" }, { text: "!" }]);
+});
+
+it("handoff inserts banner with from, to and announcement", () => {
+  const s = run([
+    { type: "handoff", turn_id: T, from_agent: { id: "a1", name: "Front" }, to_agent: { id: "a2", name: "Billing" }, announcement: "Transferring" },
+  ]);
+  expect(s.items).toEqual([{ kind: "handoff", from: "Front", to: "Billing", announcement: "Transferring" }]);
+});
+
+it("turn.done attaches cost and latency; barge_in marks interrupted", () => {
+  const s = run([
+    delta("Hi"),
+    { type: "audio.stop", turn_id: T, reason: "barge_in" },
+    { type: "turn.done", turn_id: T, usage: [], cost_inr: "0.12", latency: { eos_ms: 5 }, interrupted: true },
+  ]);
+  expect(s.items[0]).toMatchObject({ interrupted: true, done: { cost_inr: "0.12", latency: { eos_ms: 5 }, usage: [] } });
+});

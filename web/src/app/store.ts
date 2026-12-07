@@ -1,5 +1,5 @@
 import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit";
-import { baseApi } from "../api/baseApi";
+import { baseApi, bindRefreshHost } from "../api/baseApi";
 import { authReducer, authReplaced, loadAuth, loggedOut, STORAGE_KEY } from "../features/auth/authSlice";
 
 export function makeStore() {
@@ -33,6 +33,7 @@ export function listenForTabSync(target: Pick<ReturnType<typeof makeStore>, "dis
 }
 
 export const store = makeStore();
+bindRefreshHost(store);
 listenForTabSync(store);
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;

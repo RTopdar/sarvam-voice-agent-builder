@@ -1,0 +1,149 @@
+import { startCapture as realStartCapture, type Capture } from "./audio/capture";
+import { PcmPlayer } from "./audio/player";
+import type { ServerEvent } from "./callEvents";
+import { CallSocket, callUrl } from "./callSocket";
+
+export type CallState =
+  | { status: "idle"; endedReason?: string }
+  | { status: "connecting"; attempt: number }
+  | { status: "live"; conversationId: string }
+  | { status: "ending" }
+  | { status: "error"; message: string };
+
+export interface CallOptions {
+  appId: string;
+  url?: string;
+  getToken: () => string | null;
+  refresh: () => Promise<string | null>;
+  onState: (s: CallState) => void;
+  onEvent: (ev: ServerEvent) => void;
+}
+interface Player { enqueue(pcm: ArrayBuffer): void; stop(): void; readonly playing: boolean }
+export interface CallDeps {
+  startCapture: (onFrame: (pcm: ArrayBuffer) => void) => Promise<Capture>;
+  makePlayer: (ctx: AudioContext, rate: number) => Player;
+  supported: () => boolean;
+}
+const realDeps: CallDeps = {
+  startCapture: realStartCapture,
+  makePlayer: (ctx, rate) => new PcmPlayer(ctx, rate),
+  supported: () =>
+    typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia &&
+    typeof AudioContext !== "undefined" && typeof AudioWorkletNode !== "undefined" && typeof WebSocket !== "undefined",
+};
+
+const MAX_CONNECT_ATTEMPTS = 4;
+const BACKOFF_BASE_MS = 500;
+const SIGN_IN = "Your session expired. Please sign in again and retry.";
+const CLOSE_MESSAGES: Record<number, string> = {
+  4400: "The call could not start (bad handshake). Reload the page and retry.",
+  4401: SIGN_IN,
+  4403: "This app is not available for calls (inactive or missing an orchestrator agent).",
+  4408: "The server did not receive credentials in time. Retry.",
+  4413: "Audio frame too large; the call was closed. Retry.",
+  4429: "Too many calls are in progress right now. Try again in a moment.",
+};
+const NORMAL_ENDS: Record<number, string> = { 1000: "Call ended.", 4000: "Call reached its maximum length.", 4001: "Call ended after silence." };
+
+export function micErrorMessage(e: unknown): string {
+  const name = e instanceof DOMException ? e.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Microphone blocked. Allow microphone access for this site in the browser address bar, then retry.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone found. Connect one and retry.";
+  if (name === "NotReadableError") return "The microphone is in use by another app. Close it and retry.";
+  return "Could not start the microphone. Check your audio device and retry.";
+}
+
+/** idle -> connecting -> live -> ending -> idle, or error. Reconnects only before the call is live. */
+export class CallController {
+  private socket: CallSocket | null = null;
+  private capture: Capture | null = null;
+  private player: Player | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private live = false;
+  private ending = false;
+  private failed = false;
+  private attempt = 0;
+
+  constructor(private o: CallOptions, private deps: CallDeps = realDeps) {}
+
+  async start(): Promise<void> {
+    if (!this.deps.supported()) {
+      return this.fail("This browser cannot run voice calls (needs microphone, Web Audio and WebSocket). Use a recent Chrome, Edge, Firefox or Safari over HTTPS.");
+    }
+    this.o.onState({ status: "connecting", attempt: 1 });
+    try {
+      this.capture = await this.deps.startCapture((pcm) => this.live && this.socket?.sendAudio(pcm));
+    } catch (e) {
+      return this.fail(micErrorMessage(e));
+    }
+    this.connect();
+  }
+
+  end(): void {
+    if (this.ending || this.failed) return;
+    this.ending = true;
+    clearTimeout(this.timer);
+    this.o.onState({ status: "ending" });
+    if (this.live && this.socket) this.socket.end();
+    else this.finish({ status: "idle" });
+  }
+
+  private connect() {
+    this.attempt++;
+    this.o.onState({ status: "connecting", attempt: this.attempt });
+    this.socket = new CallSocket({
+      url: this.o.url ?? callUrl(),
+      appId: this.o.appId,
+      getToken: this.o.getToken,
+      refresh: this.o.refresh,
+      onEvent: (ev) => this.onEvent(ev),
+      onAudio: (pcm) => this.player?.enqueue(pcm),
+      onClose: (code) => this.onClose(code),
+    });
+    this.socket.connect();
+  }
+
+  private onEvent(ev: ServerEvent) {
+    if (ev.type === "ready" && this.capture) {
+      this.live = true;
+      this.player = this.deps.makePlayer(this.capture.ctx, ev.output_sample_rate);
+      this.o.onState({ status: "live", conversationId: ev.conversation_id });
+    } else if (ev.type === "audio.stop" && ev.reason === "barge_in") {
+      this.player?.stop();
+    } else if (ev.type === "error" && ev.code === "auth_failed") {
+      this.fail(SIGN_IN);
+    }
+    this.o.onEvent(ev);
+  }
+
+  private onClose(code: number) {
+    if (this.failed || (this.ending && !this.live)) return;
+    if (this.live || this.ending) {
+      // A mid-call drop is never retried silently: the caller must see it.
+      const normal = NORMAL_ENDS[code];
+      if (normal || this.ending) return this.finish({ status: "idle", endedReason: normal });
+      return this.fail(CLOSE_MESSAGES[code] ?? "The connection dropped and the call ended. Check your network and start a new call.");
+    }
+    const known = CLOSE_MESSAGES[code];
+    if (known) return this.fail(known);
+    if (this.attempt >= MAX_CONNECT_ATTEMPTS) return this.fail("Could not reach the voice server. Check your network and retry.");
+    this.timer = setTimeout(() => this.connect(), BACKOFF_BASE_MS * 2 ** (this.attempt - 1));
+  }
+
+  private fail(message: string) {
+    this.failed = true;
+    this.finish({ status: "error", message });
+  }
+
+  private finish(s: CallState) {
+    clearTimeout(this.timer);
+    this.live = false;
+    this.player?.stop();
+    this.capture?.stop();
+    this.socket?.close();
+    this.player = this.capture = this.socket = null;
+    this.o.onState(s);
+  }
+}
