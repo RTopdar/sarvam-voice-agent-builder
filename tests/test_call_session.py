@@ -157,7 +157,7 @@ async def test_barge_in_cancels_turn_and_sends_audio_stop(session_factory) -> No
     await call.session.end("client_end")
 
 
-async def test_audio_stop_does_not_wait_for_the_cancelled_turn_to_be_saved(session_factory, monkeypatch) -> None:
+def _block_persist(monkeypatch) -> asyncio.Event:  # type: ignore[no-untyped-def]
     release, real = asyncio.Event(), pipeline._persist  # noqa: SLF001
 
     async def slow_persist(deps, turn, result):  # type: ignore[no-untyped-def]
@@ -165,15 +165,59 @@ async def test_audio_stop_does_not_wait_for_the_cancelled_turn_to_be_saved(sessi
         return await real(deps, turn, result)
 
     monkeypatch.setattr(pipeline, "_persist", slow_persist)
+    return release
+
+
+async def test_barge_in_does_not_block_audio_on_the_cancelled_turns_save(session_factory, monkeypatch) -> None:
+    release = _block_persist(monkeypatch)
     call = await _barge_in_call(session_factory)
-    speaking = asyncio.create_task(call.speak(12))
-    await call.until(lambda: bool(call.kinds(AudioStop)))
-    assert call.session.turn_running  # still saving, but the client has already been told to stop
+    await asyncio.wait_for(call.speak(14), 2)
+    assert call.session.turn_running  # still saving
+    assert [e.reason for e in call.kinds(AudioStop)] == ["barge_in"]  # once, not per frame
     release.set()
-    await speaking
-    assert not call.session.turn_running
-    assert [e.reason for e in call.kinds(AudioStop)] == ["barge_in"]
+    await call.session.wait_turn()
     await call.session.end("client_end")
+
+
+async def test_next_turn_waits_for_the_cancelled_turn_to_be_saved(session_factory, monkeypatch) -> None:
+    release, opened, real_open = _block_persist(monkeypatch), [], pipeline._open  # noqa: SLF001
+
+    async def spy_open(deps, state, inp):  # type: ignore[no-untyped-def]
+        opened.append(inp)
+        return await real_open(deps, state, inp)
+
+    monkeypatch.setattr(pipeline, "_open", spy_open)
+    call = await _barge_in_call(session_factory)
+    call.talk(0, 12)
+    await asyncio.wait_for(call.speak(50), 2)
+    await call.until(lambda: bool(call.kinds(TranscriptFinal)))
+    await asyncio.sleep(0.05)
+    assert len(opened) == 1
+    at_final = call.session._audio_in.forwarded_ms  # noqa: SLF001
+    call.talk(call.frame, 6)  # more caller audio while the save is still blocked
+    await call.speak(8)
+    await call.session._audio_in.drain()  # noqa: SLF001
+    assert call.session._audio_in.forwarded_ms > at_final  # noqa: SLF001
+    release.set()
+    async with asyncio.timeout(3):
+        while len(opened) < 2:  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    assert opened[1].stt_audio_ms == at_final  # the later audio belongs to the next utterance
+    await call.session.end("client_end")
+
+
+async def test_end_awaits_the_barged_in_turns_save(session_factory, monkeypatch) -> None:
+    release = _block_persist(monkeypatch)
+    call = await _barge_in_call(session_factory)
+    await asyncio.wait_for(call.speak(12), 2)
+    ending = asyncio.create_task(call.session.end("client_end"))
+    await asyncio.sleep(0.05)
+    assert not ending.done()
+    release.set()
+    await ending
+    async with session_factory() as s:
+        msgs = (await s.execute(select(Message).where(col(Message.role) == "assistant"))).scalars().all()
+    assert [m.interrupted for m in msgs] == [True]
 
 
 async def test_no_audio_yielded_after_cancel(session_factory) -> None:

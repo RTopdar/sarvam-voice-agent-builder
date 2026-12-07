@@ -175,12 +175,13 @@ class CallSession:
             await asyncio.wait([task])
 
     async def _interrupt(self) -> None:
-        task = self._stop_turn()
+        """Never waits for the cancelled turn's save: on_audio runs in the socket receive loop."""
+        self._stop_turn()
         self._playing_until = 0.0
-        if self._turn_id is not None:  # first: closing TTS and saving must not keep the agent talking
-            await self._send(AudioStop(turn_id=self._turn_id, reason="barge_in"))
-        if task is not None:
-            await asyncio.wait([task])  # the next turn needs this one's history
+        # cleared: every frame re-enters here while the cancelled turn is still saving
+        turn_id, self._turn_id = self._turn_id, None
+        if turn_id is not None:
+            await self._send(AudioStop(turn_id=turn_id, reason="barge_in"))
 
     async def _read_events(self) -> None:
         try:
@@ -210,7 +211,8 @@ class CallSession:
         await self._send(TranscriptFinal(utterance_id=ev.utterance_id, text=ev.text, language=ev.language))
         if self._agent_busy():
             await self._interrupt()  # a full utterance always takes the floor
-        forwarded = self._audio_in.forwarded_ms
+        forwarded = self._audio_in.forwarded_ms  # before the wait: later audio is the next utterance's
+        await self.wait_turn()  # the next turn needs the previous one saved, barged-in or not
         inp = TurnInput(
             ev.text, TurnKind.caller, ev.utterance_id, self._speech_end_at, self._eos_ms, ev.eos_to_final_ms,
             forwarded - self._billed_ms,
