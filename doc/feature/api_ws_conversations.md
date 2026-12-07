@@ -13,6 +13,6 @@ status: stable
 
 Client messages (parsed with `TypeAdapter(ClientMsg).validate_json`): `auth`, `auth.refresh` (same `sub` required, else `error auth_failed` and the old expiry stands), `end`. Unknown `type` gives `error unsupported`, malformed JSON `error bad_message`; the call stays open. `auth.expiring` is sent `auth_expiring_lead_s` before token `exp`; with no refresh the call closes 4401 at `exp`.
 
-Close codes: 1000 end, 4400 first message not auth, 4401 bad/expired token or inactive user, 4403 app unknown/inactive/no orchestrator, 4408 auth timeout, 4413 frame over `voice_max_frame_bytes`, 4429 over `voice_max_concurrent_calls`, 4000 max duration, 4001 idle, 1011 internal error (an `error internal` event is sent first).
+Close codes: 1000 end, 4400 first message not auth, 4401 bad/expired token or inactive user, 4403 app unknown/inactive/no active orchestrator (same `repositories.apps.orchestrator_owners` rule as `AppRead.ready`), 4408 auth timeout, 4413 frame over `voice_max_frame_bytes`, 4429 over `voice_max_concurrent_calls`, 4000 max duration, 4001 idle, 1011 internal error (an `error internal` event is sent first).
 
 Providers come from `app.state.providers` (`providers_for(settings)` in the lifespan; `None` without a Sarvam key, calls then close 1011). `app.state.active_calls` is a per-process counter. Tokens and audio are never logged; `conversation_id` and `user_id` are bound to structlog by the handler.

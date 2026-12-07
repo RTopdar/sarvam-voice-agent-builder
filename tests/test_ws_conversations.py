@@ -132,7 +132,7 @@ async def test_auth_timeout_closes_4408(env: Env) -> None:
         assert await conn.closed() == 4408
 
 
-@pytest.mark.parametrize("case", ["unknown", "inactive", "no_orchestrator"])
+@pytest.mark.parametrize("case", ["unknown", "inactive", "no_orchestrator", "demoted_orchestrator"])
 async def test_app_not_ready_closes_4403(env: Env, case: str) -> None:
     async with env.factory() as s:
         row = await s.get(App, env.app_id)
@@ -141,6 +141,12 @@ async def test_app_not_ready_closes_4403(env: Env, case: str) -> None:
             row.is_active = False
         if case == "no_orchestrator":
             row.orchestrator_agent_id = None
+        if case == "demoted_orchestrator":
+            assert row.orchestrator_agent_id is not None
+            agent = await s.get(Agent, row.orchestrator_agent_id)
+            assert agent is not None
+            agent.is_orchestrator = False
+            s.add(agent)
         s.add(row)
         await s.commit()
     async with connect(env.app, PATH) as conn:
