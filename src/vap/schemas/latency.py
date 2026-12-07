@@ -23,6 +23,7 @@ class LatencySampleCreate(StrictModel):
     ok: bool = True
     error: str | None = None
     conversation_id: UUID | None = None
+    first_turn: bool | None = None
 
 
 class ProbeRequest(StrictModel):
@@ -33,6 +34,13 @@ class ProbeRequest(StrictModel):
     @classmethod
     def _dedupe(cls, ids: list[str]) -> list[str]:
         return list(dict.fromkeys(ids))
+
+
+class GapStats(StrictModel):
+    n: int
+    p50: int | None
+    p90: int | None
+    p95: int | None
 
 
 class LatencyStats(StrictModel):
@@ -49,6 +57,8 @@ class LatencyStats(StrictModel):
     total_p95: int | None
     tokens_per_s_p50: float | None
     over_budget: bool
+    first_turn: GapStats | None = None  # e2e only: gap after the caller's first input
+    later_turns: GapStats | None = None  # e2e only: every later turn (rows without a flag count here)
 
 
 class LatencyPoint(StrictModel):

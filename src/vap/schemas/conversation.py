@@ -17,6 +17,7 @@ class ConversationSummary(StrictModel):
     ended_reason: str | None
     duration_ms: int | None
     turns: int
+    interrupted_turns: int
     handoff_count: int
     cost_inr: Decimal | None  # None when any usage row is unpriced
     price_known: bool

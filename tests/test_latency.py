@@ -107,6 +107,24 @@ async def test_p90_reported_and_over_budget_flag_only_for_e2e(session: AsyncSess
     assert stats[Stage.llm].over_budget is False
 
 
+async def test_e2e_first_turn_split_and_budget_uses_later_turns(session: AsyncSession) -> None:
+    for ms, flag in [(2000, True), (2400, True), (300, False), (500, False), (700, False), (400, None)]:
+        await record_sample(
+            session, sample(stage=Stage.e2e, total_ms=ms, source=SampleSource.live, first_turn=flag)
+        )
+    (e2e,) = await latency_stats(session, 1000, None, None, Stage.e2e, 7)
+    assert e2e.first_turn is not None and e2e.later_turns is not None
+    assert (e2e.first_turn.n, e2e.first_turn.p50, e2e.first_turn.p90) == (2, 2000, 2400)
+    assert (e2e.later_turns.n, e2e.later_turns.p50, e2e.later_turns.p95) == (4, 400, 700)
+    assert e2e.over_budget is False  # a slow first turn alone does not trip the budget
+
+
+async def test_non_e2e_stats_have_no_turn_split(session: AsyncSession) -> None:
+    await record_sample(session, sample(stage=Stage.greet, source=SampleSource.live))
+    (greet,) = await latency_stats(session, 1000, None, None, Stage.greet, 7)
+    assert greet.first_turn is None and greet.later_turns is None
+
+
 async def test_stats_group_by_model_and_source(session: AsyncSession) -> None:
     await record_sample(session, sample(model_id="a"))
     await record_sample(session, sample(model_id="b"))

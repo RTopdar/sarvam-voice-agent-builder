@@ -9,6 +9,7 @@ from sqlmodel import col, select
 from vap.models.agent import Agent
 from vap.models.app import App
 from vap.models.conversation import AgentRun, Conversation, Message
+from vap.models.enums import TurnKind
 from vap.models.ledger import HandoffEvent, ToolCall, UsageEvent
 
 
@@ -60,6 +61,15 @@ async def next_turn_index(session: AsyncSession, conversation_id: UUID) -> int:
     return 0 if latest is None else latest + 1
 
 
+async def caller_turns_before(session: AsyncSession, conversation_id: UUID, index: int) -> int:
+    query = select(func.count()).select_from(AgentRun).where(
+        col(AgentRun.conversation_id) == conversation_id,
+        col(AgentRun.kind) == TurnKind.caller,
+        col(AgentRun.index) < index,
+    )
+    return (await session.execute(query)).scalar_one()
+
+
 async def turn_bundle(session: AsyncSession, conversation_id: UUID) -> TurnBundle:
     async def rows[T](model: type[T], order: object) -> list[T]:
         query = select(model).where(col(model.conversation_id) == conversation_id).order_by(order)  # type: ignore[attr-defined]
@@ -83,6 +93,15 @@ async def turn_counts(session: AsyncSession, conversation_ids: Sequence[UUID]) -
     query = (
         select(AgentRun.conversation_id, func.count())
         .where(col(AgentRun.conversation_id).in_(conversation_ids))
+        .group_by(col(AgentRun.conversation_id))
+    )
+    return {cid: n for cid, n in (await session.execute(query)).all()}
+
+
+async def interrupted_counts(session: AsyncSession, conversation_ids: Sequence[UUID]) -> dict[UUID, int]:
+    query = (
+        select(AgentRun.conversation_id, func.count())
+        .where(col(AgentRun.conversation_id).in_(conversation_ids), col(AgentRun.interrupted).is_(True))
         .group_by(col(AgentRun.conversation_id))
     )
     return {cid: n for cid, n in (await session.execute(query)).all()}

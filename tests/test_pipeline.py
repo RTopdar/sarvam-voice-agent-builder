@@ -81,6 +81,19 @@ async def test_latency_samples_written_for_caller_turn(session_factory) -> None:
     assert isinstance(done, TurnDone) and done.latency.gap_ms == by_stage[Stage.e2e].total_ms
 
 
+async def test_e2e_sample_flags_first_caller_turn_even_after_greeting(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO * 3, HELLO)
+    state = rig.state()
+    await rig.run(state, greeting_input())
+    for _ in range(2):
+        inp = caller_input(speech_end_at=rig.clock() - 0.1, eos_ms=100, stt_ms=50, stt_audio_ms=500)
+        await rig.run(state, inp)
+    async with session_factory() as s:
+        query = select(LatencySample).where(col(LatencySample.stage) == Stage.e2e)
+        rows = (await s.execute(query)).scalars().all()
+    assert sorted(r.first_turn for r in rows) == [False, True]
+
+
 async def test_greeting_writes_no_eos_or_e2e(session_factory) -> None:
     rig = await make_rig(session_factory, HELLO, HELLO)
     await rig.run(rig.state(), greeting_input())

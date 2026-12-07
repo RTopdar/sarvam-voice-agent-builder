@@ -27,3 +27,4 @@ class LatencySample(IdTimestamps, table=True):
     ok: bool = True
     error: str | None = None
     conversation_id: UUID | None = None
+    first_turn: bool | None = None  # e2e only: the caller's first input; NULL on older rows and other stages

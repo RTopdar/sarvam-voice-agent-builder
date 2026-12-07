@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vap.models.enums import SampleSource, Stage
 from vap.models.latency import LatencySample
 from vap.repositories import latency as repo
-from vap.schemas.latency import LatencyPoint, LatencySampleCreate, LatencyStats
+from vap.schemas.latency import GapStats, LatencyPoint, LatencySampleCreate, LatencyStats
 
 log = structlog.get_logger()
 
@@ -33,6 +33,12 @@ async def record_sample(session: AsyncSession, sample: LatencySampleCreate) -> L
     return row
 
 
+def _gap_stats(rows: Sequence[LatencySample]) -> GapStats:
+    total = [r.total_ms for r in rows if r.ok]
+    p50, p90, p95 = (percentile(total, q) for q in (50, 90, 95))
+    return GapStats(n=len(total), p50=p50, p90=p90, p95=p95)
+
+
 def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
     first = rows[0]
     good = [r for r in rows if r.ok]
@@ -40,6 +46,9 @@ def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
     total = [r.total_ms for r in good]
     speeds = [r.tokens_per_s for r in good if r.tokens_per_s is not None]
     total_p90 = percentile(total, 90)
+    is_e2e = first.stage == Stage.e2e
+    first_turn = _gap_stats([r for r in rows if r.first_turn]) if is_e2e else None
+    later_turns = _gap_stats([r for r in rows if not r.first_turn]) if is_e2e else None
     return LatencyStats(
         model_id=first.model_id,
         stage=first.stage,
@@ -53,7 +62,9 @@ def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
         total_p90=total_p90,
         total_p95=percentile(total, 95),
         tokens_per_s_p50=percentile(speeds, 50),
-        over_budget=first.stage == Stage.e2e and total_p90 is not None and total_p90 > budget_ms,
+        over_budget=later_turns is not None and later_turns.p90 is not None and later_turns.p90 > budget_ms,
+        first_turn=first_turn,
+        later_turns=later_turns,
     )
 
 

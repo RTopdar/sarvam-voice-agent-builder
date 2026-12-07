@@ -9,7 +9,7 @@ from vap.core.config import Settings
 from vap.core.constants import STT_MODEL, VAD_MODEL_ID
 from vap.models import Agent, AgentRun, App, Conversation, HandoffEvent, Message, UsageEvent
 from vap.models.enums import MessageRole, RunStatus, SampleSource, Stage, TurnKind
-from vap.repositories.conversations import next_turn_index
+from vap.repositories.conversations import caller_turns_before, next_turn_index
 from vap.runtime.events import TurnLatency, UsageItem
 from vap.runtime.llm_turn import HandoffRequested, LlmDone, partial_units
 from vap.schemas.latency import LatencySampleCreate
@@ -155,7 +155,7 @@ def usage_items(events: list[UsageEvent]) -> list[UsageItem]:
     ]
 
 
-def _samples(conversation_id: UUID, result: TurnResult) -> list[LatencySampleCreate]:
+def _samples(conversation_id: UUID, result: TurnResult, first_turn: bool) -> list[LatencySampleCreate]:
     lat, first = turn_latency(result), result.segments[0] if result.segments else None
     live = SampleSource.live
 
@@ -175,7 +175,8 @@ def _samples(conversation_id: UUID, result: TurnResult) -> list[LatencySampleCre
         if lat.stt_ms is not None:
             out.append(sample(Stage.stt, STT_MODEL, lat.stt_ms))
         if lat.gap_ms is not None:
-            out.append(sample(Stage.e2e, agent_model, lat.gap_ms))
+            e2e = sample(Stage.e2e, agent_model, lat.gap_ms)
+            out.append(e2e.model_copy(update={"first_turn": first_turn}))
     if lat.greet_ms is not None:
         out.append(sample(Stage.greet, agent_model, lat.greet_ms))
     if llm := next((s.done for s in result.segments if s.done), None):
@@ -224,6 +225,7 @@ async def close_turn(
         session.add(conv)
     await session.commit()
     if not result.interrupted:  # a cut-off turn has no meaningful response gap
-        for sample in _samples(conversation_id, result):
+        first_turn = await caller_turns_before(session, conversation_id, turn.index) == 0
+        for sample in _samples(conversation_id, result, first_turn):
             await record_sample(session, sample)
     return events

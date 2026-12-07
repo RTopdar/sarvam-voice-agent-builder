@@ -127,6 +127,7 @@ async def test_detail_includes_turn_latency_usage_and_handoffs(
     assert body["messages"][0]["text"] == "hello"
     assert body["messages"][0]["agent_name"] == "Agent one"
     assert body["summary"]["turns"] == 1
+    assert body["summary"]["interrupted_turns"] == 0
     assert body["summary"]["handoff_count"] == 1
     assert Decimal(body["summary"]["cost_inr"]) == Decimal("0.75")
     assert body["summary"]["price_known"] is True
@@ -153,3 +154,18 @@ async def test_requires_login(client: AsyncClient) -> None:
     assert (await client.get(USER_URL)).status_code == 401
 
 
+
+
+async def test_list_and_detail_count_interrupted_turns(
+    client: AsyncClient, user_headers: dict[str, str], session: AsyncSession
+) -> None:
+    app, agent = await _app(session, "int")
+    conv = await _conv(session, await _member(session), app, agent)
+    for i, hit in enumerate((True, False, True)):
+        session.add(AgentRun(conversation_id=conv.id, agent_id=agent.id, index=i, kind=TurnKind.caller,
+                             interrupted=hit))  # fmt: skip
+    await session.commit()
+    (row,) = (await client.get(USER_URL, headers=user_headers)).json()
+    assert row["interrupted_turns"] == 2 and row["turns"] == 3
+    body = (await client.get(f"{USER_URL}/{conv.id}", headers=user_headers)).json()
+    assert body["summary"]["interrupted_turns"] == 2

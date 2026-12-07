@@ -33,6 +33,7 @@ async def _summaries(session: AsyncSession, convs: Sequence[Conversation]) -> li
     ids = [c.id for c in convs]
     apps = await repo.app_names(session, list({c.app_id for c in convs}))
     turns = await repo.turn_counts(session, ids)
+    interrupted = await repo.interrupted_counts(session, ids)
     usage: dict[UUID, list[UsageEvent]] = defaultdict(list)
     for event in await repo.usage_for(session, ids):
         usage[event.conversation_id].append(event)
@@ -44,6 +45,7 @@ async def _summaries(session: AsyncSession, convs: Sequence[Conversation]) -> li
                 id=c.id, app_id=c.app_id, app_name=apps.get(c.app_id, ""), user_id=c.user_id,
                 started_at=c.created_at, ended_at=c.ended_at, ended_reason=c.ended_reason,
                 duration_ms=c.duration_ms, turns=turns.get(c.id, 0), handoff_count=c.handoff_count,
+                interrupted_turns=interrupted.get(c.id, 0),
                 cost_inr=cost, price_known=cost is not None,
             )  # fmt: skip
         )
