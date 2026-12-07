@@ -9,7 +9,7 @@ status: stable
 
 # LLM turn streaming
 
-`make_chat_model(agent, api_key)` builds `ChatSarvam(streaming=True, **agent.model_params)`; `stream_options` is dropped and never sent. `build_agent(model, tools, settings)` is `create_agent` plus `limit_middleware`, built per turn (about 1.5 ms, D-LLM-6); the system prompt is a `SystemMessage` in the input.
+`make_chat_model(agent, api_key)` builds `ChatSarvam(streaming=True, **agent.model_params)`; `stream_options` is dropped and never sent. `providers_for` builds the Sarvam sync/async clients once and passes them as `client=`/`async_client=`, keeping HTTP keep-alive across turns. `build_agent(model, tools, settings)` is `create_agent` plus `limit_middleware`, built per turn (about 1.5 ms, D-LLM-6); the system prompt is a `SystemMessage` in the input.
 
 `stream_llm_turn(graph, messages, clock)` consumes `astream(stream_mode="messages")` and yields `ContentDelta`, at most one `HandoffRequested`, and always a last `LlmDone`.
 

@@ -24,6 +24,7 @@ from vap.runtime.llm_turn import (
 )
 from vap.runtime.tools import ToolCtx
 from vap.services.prompt_service import count_tokens
+from vap.voice.stubs import providers_for
 
 TRANSFER_ARGS = '{"target":"billing","issue_summary":"wrong invoice","announcement":"One moment."}'
 
@@ -123,6 +124,14 @@ def test_chat_model_kwargs_never_include_stream_options(params: dict[str, Any]) 
     model = make_chat_model(agent, SecretStr("k"))
     assert "stream_options" not in model.model_kwargs  # type: ignore[attr-defined]
     assert "stream_options" not in model._default_params  # type: ignore[attr-defined]
+
+
+def test_sarvam_provider_reuses_one_client_pair_across_turns() -> None:
+    settings = get_settings().model_copy(update={"voice_providers": "sarvam", "sarvam_api_key": SecretStr("k")})
+    _, _, chat = providers_for(settings)
+    agent = Agent(app_id=uuid4(), name="a", slug="a", description="d", instructions="i")
+    first, second = chat(agent), chat(agent)
+    assert first.client is second.client and first.async_client is second.async_client  # type: ignore[attr-defined]
 
 
 async def test_off_enum_transfer_is_refused_not_a_handoff() -> None:

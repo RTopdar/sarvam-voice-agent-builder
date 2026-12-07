@@ -49,10 +49,11 @@ class LlmDone:
 LlmEvent = ContentDelta | HandoffRequested | LlmDone
 
 
-def make_chat_model(agent: Agent, api_key: SecretStr) -> BaseChatModel:
+def make_chat_model(agent: Agent, api_key: SecretStr, **clients: Any) -> BaseChatModel:
+    """`clients` (client=, async_client=) are reused across passes; without them each call builds its own."""
     params = {k: v for k, v in agent.model_params.items() if k != "stream_options"}  # D-LLM-2: never sent
     fields: dict[str, Any] = {"model_name": agent.model_name, "streaming": True, "sarvam_api_key": api_key}
-    return ChatSarvam(**fields, **params)
+    return ChatSarvam(**fields, **params, **clients)
 
 
 def build_agent(

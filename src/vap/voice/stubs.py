@@ -119,8 +119,16 @@ def providers_for(settings: Settings) -> tuple[SttFactory, TtsFactory, ChatModel
     key = settings.sarvam_api_key
     if key is None or not key.get_secret_value():
         raise ValueError("VOICE_PROVIDERS=sarvam needs SARVAM_API_KEY")
+    from langchain_sarvam import ChatSarvam
+
     from vap.runtime.llm_turn import make_chat_model
     from vap.voice.sarvam_stt import sarvam_stt_factory
     from vap.voice.sarvam_tts import sarvam_tts_factory
 
-    return sarvam_stt_factory(key), sarvam_tts_factory(key), lambda agent: make_chat_model(agent, key)
+    # one client pair for every pass: building them blocks the loop and loses HTTP keep-alive
+    shared = ChatSarvam(api_key=key)
+
+    def chat(agent: Agent) -> BaseChatModel:
+        return make_chat_model(agent, key, client=shared.client, async_client=shared.async_client)
+
+    return sarvam_stt_factory(key), sarvam_tts_factory(key), chat
