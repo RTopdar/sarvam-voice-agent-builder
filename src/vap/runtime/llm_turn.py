@@ -55,9 +55,12 @@ def make_chat_model(agent: Agent, api_key: SecretStr) -> BaseChatModel:
     return ChatSarvam(**fields, **params)
 
 
-def build_agent(model: BaseChatModel, tools: list[BaseTool], settings: Settings) -> CompiledAgent:
+def build_agent(
+    model: BaseChatModel, tools: list[BaseTool], settings: Settings, conversation_calls_used: int = 0
+) -> CompiledAgent:
     # built per turn, not cached: about 1.5 ms (D-LLM-6); the system prompt travels in the input messages
-    return create_agent(model, tools=tools, middleware=limit_middleware(settings))
+    middleware = limit_middleware(settings, conversation_calls_used=conversation_calls_used)
+    return create_agent(model, tools=tools, middleware=middleware)
 
 
 def partial_units(content_so_far: str, prompt_tokens_est: int) -> Units:

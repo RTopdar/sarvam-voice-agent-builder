@@ -4,12 +4,14 @@ from decimal import Decimal
 
 import structlog
 from sqlmodel import col, select
-from tests.fakes.chat import content, finish, reasoning, usage
-from tests.fakes.pipeline import SpyChat, caller_input, greeting_input, make_rig
+from tests.fakes.chat import content, finish, reasoning, tool_calls, usage
+from tests.fakes.pipeline import TRANSFER_ARGS, SpyChat, caller_input, greeting_input, make_rig
 
 from vap.core.constants import APOLOGY_TEXT, FALLBACK_TEXT, STT_MODEL, VAD_MODEL_ID
-from vap.models import AgentRun, LatencySample, Message, UsageEvent
+from vap.models import AgentRun, LatencySample, Message, ToolCall, UsageEvent
 from vap.models.enums import MessageRole, SampleSource, Stage, TurnKind
+from vap.repositories.conversations import count_tool_calls
+from vap.runtime import pipeline
 from vap.runtime.events import AgentTextDelta, AudioStart, AudioStop, ErrorEv, TurnDone
 
 HELLO = [[content("Hello there."), content(" How can I help?"), usage(10, 8)]]
@@ -127,10 +129,13 @@ async def test_langfuse_payload_has_no_caller_name(session_factory, monkeypatch)
     assert any(r.get("session_id") == str(rig.conv.id) for r in rig.langfuse.log)
 
 
-async def test_logs_have_no_transcript_text(session_factory) -> None:
+async def test_logs_have_no_transcript_text(session_factory, monkeypatch) -> None:
     rig = await make_rig(session_factory, [[content("Sure, quokka."), usage(5, 8)]], HELLO)
-    with structlog.testing.capture_logs() as logs:
-        await rig.run(rig.state(), caller_input("my phrase is zebra"))
+    cap = structlog.testing.LogCapture()  # explicit loggers: global config may be cached by other tests
+    for mod in ("vap.runtime.pipeline", "vap.runtime.tracing", "vap.services.latency_service"):
+        monkeypatch.setattr(f"{mod}.log", structlog.wrap_logger(None, processors=[cap]))
+    await rig.run(rig.state(), caller_input("my phrase is zebra"))
+    logs = cap.entries
     assert logs
     assert "zebra" not in repr(logs) and "quokka" not in repr(logs)
 
@@ -168,3 +173,89 @@ async def test_first_caller_turn_gap_recorded_with_index(session_factory) -> Non
         runs = (await s.execute(select(AgentRun).order_by(col(AgentRun.index)))).scalars().all()
     assert [(r.index, r.kind) for r in runs] == [(0, TurnKind.greeting), (1, TurnKind.caller)]
     assert runs[0].gap_ms is None and runs[1].gap_ms is not None and runs[1].gap_ms >= 300
+
+
+async def test_cancel_stops_pumps_and_closes_tts_before_persist(session_factory, monkeypatch) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    rig.chats["front"].hang = True
+    seen: dict[str, object] = {}
+    real = pipeline._persist
+
+    async def spy(deps, turn, result):  # noqa: ANN001, ANN202
+        others = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+        seen["pending"] = [t.get_coro().__qualname__ for t in others if ".pump_" in t.get_coro().__qualname__]  # type: ignore[union-attr]
+        seen["closed"] = rig.tts_made[0].closed  # type: ignore[attr-defined]
+        return await real(deps, turn, result)
+
+    monkeypatch.setattr(pipeline, "_persist", spy)
+    gen = rig.deps_run(rig.state(), caller_input())
+    async for ev in gen:
+        if isinstance(ev, bytes):
+            break
+    await gen.aclose()  # type: ignore[attr-defined]
+    assert seen == {"pending": [], "closed": True}
+    async with session_factory() as s:
+        msg = (await s.execute(select(Message).where(col(Message.role) == MessageRole.assistant))).scalar_one()
+    assert msg.content == "Hello there." and msg.interrupted
+
+
+async def test_completed_turn_with_dead_tts_still_stores_assistant_message(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    real = rig.deps().tts_factory
+
+    async def broken(cfg):  # noqa: ANN001, ANN202
+        tts = await real(cfg)
+
+        async def boom(_text: str) -> None:
+            raise RuntimeError("tts down")
+
+        tts.speak = boom  # type: ignore[method-assign]
+        return tts
+
+    deps = rig.deps()
+    deps.tts_factory = broken
+    out = [e async for e in pipeline.run_turn(deps, rig.state(), caller_input())]
+    assert any(isinstance(e, ErrorEv) and e.code == "tts_failed" for e in out)
+    async with session_factory() as s:
+        msg = (await s.execute(select(Message).where(col(Message.role) == MessageRole.assistant))).scalar_one()
+    assert msg.content == "Hello there. How can I help?" and not msg.interrupted
+
+
+async def test_unknown_handoff_target_speaks_apology(session_factory) -> None:
+    bad = TRANSFER_ARGS.replace("billing", "ghost")
+    rig = await make_rig(session_factory, [[tool_calls(("c1", "transfer_to", bad)), usage(5, 5)]], HELLO)
+    await rig.run(rig.state(), caller_input())
+    assert APOLOGY_TEXT in [t for _, t in rig.tts_made[0].spoken]
+
+
+async def test_greeting_without_session_start_has_no_greet_ms(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    state = rig.state()
+    state.session_start_at = None
+    out = await rig.run(state, greeting_input())
+    done = out[-1]
+    assert isinstance(done, TurnDone) and done.latency.greet_ms is None
+
+
+async def test_turn_done_yielded_when_persist_fails(session_factory, monkeypatch) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+
+    async def boom(*_a, **_k):  # noqa: ANN002, ANN003, ANN202
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(pipeline, "_persist", boom)
+    out = await rig.run(rig.state(), caller_input())
+    assert isinstance(out[-1], TurnDone) and out[-1].usage == []
+
+
+async def test_tool_cap_uses_persisted_tool_call_count(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    async with session_factory() as s:
+        for i in range(3):
+            run = AgentRun(conversation_id=rig.conv.id, agent_id=rig.orch.id, index=i, kind=TurnKind.caller)
+            s.add(run)
+            await s.flush()
+            s.add(ToolCall(conversation_id=rig.conv.id, run_id=run.id, agent_id=rig.orch.id, tool="t",
+                           args_hash="h", idempotency_key=f"k{i}", status="ok", duration_ms=1))  # fmt: skip
+        await s.commit()
+        assert await count_tool_calls(s, rig.conv.id) == 3

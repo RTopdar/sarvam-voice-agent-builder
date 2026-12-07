@@ -15,7 +15,6 @@ from langfuse import Langfuse, propagate_attributes
 
 log = structlog.get_logger()
 CALLER_PLACEHOLDER = "[caller]"
-MIN_NAME_PART = 3  # shorter parts ("Jo", "de") would redact ordinary words
 
 
 class TurnSpan:
@@ -47,8 +46,10 @@ class CallTracer:
     def __init__(self, langfuse: Langfuse | None, conversation_id: UUID, caller_name: str | None) -> None:
         self._langfuse, self._session_id = langfuse, str(conversation_id)
         parts = [caller_name or "", *(caller_name or "").split()]
-        names = sorted({p for p in parts if len(p) >= MIN_NAME_PART}, key=len, reverse=True)
-        self._pattern = re.compile("|".join(re.escape(n) for n in names), re.IGNORECASE) if names else None
+        names = sorted({p for p in parts if p}, key=len, reverse=True)
+        # whole words only, so "Jo" is hidden but "Jones" is not touched
+        body = "|".join(re.escape(n) for n in names)
+        self._pattern = re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE) if names else None
 
     def redact(self, text: str) -> str:
         return self._pattern.sub(CALLER_PLACEHOLDER, text) if self._pattern else text

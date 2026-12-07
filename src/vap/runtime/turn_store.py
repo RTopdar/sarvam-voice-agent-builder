@@ -26,7 +26,7 @@ class CallState:
     active_agent_id: UUID
     caller: CallerContext
     handoff_count: int
-    session_start_at: float = 0.0  # on the pipeline clock; the greeting gap starts here
+    session_start_at: float | None = None  # pipeline clock; the greeting gap starts here, None = unknown
 
 
 @dataclass
@@ -193,7 +193,8 @@ async def close_turn(
     events = [await record_usage(session, settings, rec) for rec in _usage_records(turn, result)]
     last = result.segments[-1] if result.segments else None
     for seg in result.segments:
-        if not (text := seg.spoken_text):
+        # a turn that finished with nothing heard (dead TTS) still keeps its text for history
+        if not (text := seg.spoken_text or ("" if result.interrupted else seg.text.strip())):
             continue
         units = _llm_units(seg)[0] if seg.llm_called else None
         session.add(Message(

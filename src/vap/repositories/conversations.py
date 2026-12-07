@@ -70,3 +70,8 @@ async def turn_bundle(session: AsyncSession, conversation_id: UUID) -> TurnBundl
         handoffs=await rows(HandoffEvent, col(HandoffEvent.created_at)),
         tool_calls=await rows(ToolCall, col(ToolCall.created_at)),
     )
+
+
+async def count_tool_calls(session: AsyncSession, conversation_id: UUID) -> int:
+    query = select(func.count()).select_from(ToolCall).where(col(ToolCall.conversation_id) == conversation_id)
+    return (await session.execute(query)).scalar_one()

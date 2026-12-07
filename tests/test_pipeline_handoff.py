@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from langchain_core.messages import SystemMessage
 from sqlmodel import col, select
@@ -8,6 +10,7 @@ from vap.core.config import get_settings
 from vap.models import Conversation, HandoffEvent, UsageEvent
 from vap.models.enums import Stage
 from vap.runtime.events import HandoffEv, TurnDone
+from vap.runtime.tracing import CallTracer
 
 TRANSFER = [[tool_calls(("c1", "transfer_to", TRANSFER_ARGS)), usage(20, 5)]]
 CONFIRM = [[content("As per the info I received, you want a refund, am I correct?"), usage(30, 10)]]
@@ -75,3 +78,9 @@ async def test_handoff_turn_records_two_llm_usage_rows(session_factory) -> None:
     async with session_factory() as s:
         rows = (await s.execute(select(UsageEvent).where(col(UsageEvent.stage) == Stage.llm))).scalars().all()
     assert {r.agent_id for r in rows} == {rig.orch.id, rig.billing.id} and len(rows) == 2
+
+
+@pytest.mark.parametrize("name", ["Jo", "Al"])
+def test_short_caller_name_redacted_on_word_boundary(name: str) -> None:
+    tracer = CallTracer(None, uuid4(), name)
+    assert tracer.redact(f"hi {name.lower()}, ok? {name}son stays") == f"hi [caller], ok? {name}son stays"

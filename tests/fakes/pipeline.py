@@ -1,5 +1,6 @@
 """Shared setup for the turn pipeline tests: seeded app, scripted chats, stub TTS, recording Langfuse."""
 
+import asyncio
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ class SpyChat(ScriptedChat):
     bound: list[list[str]] = Field(default_factory=list)
     seen: list[list[BaseMessage]] = Field(default_factory=list)
     fail: bool = False
+    hang: bool = False  # stall after the last chunk, like a model that is still streaming
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "SpyChat":  # noqa: ARG002
         self.bound.append([getattr(t, "name", str(t)) for t in tools])
@@ -50,6 +52,8 @@ class SpyChat(ScriptedChat):
             raise RuntimeError("provider down")
         async for chunk in super()._astream(messages, stop, run_manager, **kwargs):
             yield chunk
+        if self.hang:
+            await asyncio.sleep(30)
 
 
 class FakeObservation:
@@ -101,6 +105,14 @@ class Rig:
     def deps(self) -> TurnDeps:
         async def tts_factory(cfg: TtsConfig) -> TtsSession:
             tts = StubTts(cfg)
+            tts.closed = False  # type: ignore[attr-defined]
+            real_close = tts.close
+
+            async def close() -> None:
+                tts.closed = True  # type: ignore[attr-defined]
+                await real_close()
+
+            tts.close = close  # type: ignore[method-assign]
             self.tts_made.append(tts)
             return tts
 
