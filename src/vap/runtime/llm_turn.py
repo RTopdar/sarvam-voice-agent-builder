@@ -102,6 +102,7 @@ async def stream_llm_turn(
     failed: set[str] = set()  # tool call ids whose result was an error
     handoff: HandoffRequested | None = None
     refusal = ""
+    spoken_at_refusal = 0
 
     async with aclosing(
         cast(AsyncGenerator[Any, None], graph.astream({"messages": messages}, stream_mode="messages"))
@@ -113,7 +114,7 @@ async def stream_llm_turn(
                 if chunk.status == "error" or chunk.content != HANDOFF_OK:
                     # a refused return_direct transfer ends the loop; its text is never agent speech
                     failed.add(chunk.tool_call_id)
-                    refusal = str(chunk.content)
+                    refusal, spoken_at_refusal = str(chunk.content), len(spoken)
                     continue
                 found = _transfer(current, failed)
                 if found and found[0] == chunk.tool_call_id:
@@ -142,6 +143,8 @@ async def stream_llm_turn(
                     ttft_ms = int((clock() - start) * MS)
                 spoken += text
                 yield ContentDelta(text)
+    if len(spoken) > spoken_at_refusal:
+        refusal = ""  # the loop went on and the model spoke: nothing for the runner to cover
     if handoff is None and (found := _transfer(current, failed)):
         handoff = found[1]
     if handoff:

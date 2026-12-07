@@ -240,3 +240,13 @@ async def test_cancel_mid_stream_closes_and_propagates() -> None:
     with pytest.raises(asyncio.CancelledError):
         await task
     assert stream.closed
+
+
+async def test_schema_error_followed_by_speech_is_not_refused() -> None:
+    bad = TRANSFER_ARGS.replace("billing", "nonexistent")
+    first = [tool_calls(("c1", "transfer_to", bad), ("c2", "lookup", '{"order_id":"A1"}')), usage(5, 5)]
+    tools = [make_transfer_tool(["billing"]), _lookup()]
+    events, _ = await _run([first, [content("No such team."), usage(8, 4)]], tools=tools)
+    done = _done(events)
+    assert _text(events) == "No such team."
+    assert (done.handoff_refused, done.refusal_reason) == (False, "")
