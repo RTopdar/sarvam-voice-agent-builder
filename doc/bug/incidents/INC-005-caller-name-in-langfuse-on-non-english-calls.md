@@ -21,4 +21,4 @@ Text is traced only for `en-*` calls and only when it has no non-Latin letters; 
 
 ## Final status
 
-Resolved for new traces. Traces already in Langfuse are not scrubbed. Found in review; no leak was observed.
+Resolved for new traces. Traces already in Langfuse are not scrubbed. Found in review; existing traces were not checked.
