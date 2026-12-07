@@ -3,6 +3,7 @@ import contextlib
 from dataclasses import replace
 from decimal import Decimal
 
+import pytest
 import structlog
 from sqlmodel import col, select
 from tests.fakes.chat import content, finish, reasoning, tool_calls, usage
@@ -344,3 +345,48 @@ async def test_cancel_during_tts_connect_closes_the_row(session_factory) -> None
     async with session_factory() as s:
         run = (await s.execute(select(AgentRun))).scalar_one()
     assert run.interrupted and run.status != RunStatus.running
+
+
+@pytest.mark.parametrize("slow_step", ["tts_close", "persist"])
+async def test_cancel_while_saving_a_finished_turn_keeps_it(session_factory, monkeypatch, slow_step) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def stall() -> None:
+        entered.set()
+        await release.wait()
+
+    deps = rig.deps()
+    if slow_step == "persist":
+        real = pipeline._persist
+
+        async def slow_persist(d, turn, result):  # noqa: ANN001, ANN202
+            await stall()
+            return await real(d, turn, result)
+
+        monkeypatch.setattr(pipeline, "_persist", slow_persist)
+    else:
+        make = deps.tts_factory
+
+        async def slow_close_tts(cfg):  # noqa: ANN001, ANN202
+            tts = await make(cfg)
+            tts.close = stall  # type: ignore[method-assign]
+            return tts
+
+        deps = replace(deps, tts_factory=slow_close_tts)
+
+    async def consume() -> None:
+        async for _ in pipeline.run_turn(deps, rig.state(), caller_input()):
+            pass
+
+    task = asyncio.create_task(consume())
+    await entered.wait()
+    task.cancel()
+    await asyncio.sleep(0.01)
+    assert not task.done()  # the next turn must not start before this one is saved
+    release.set()
+    await asyncio.gather(task, return_exceptions=True)
+    assert task.cancelled()
+    async with session_factory() as s:
+        msg = (await s.execute(select(Message).where(col(Message.role) == MessageRole.assistant))).scalar_one()
+    assert msg.content == "Hello there. How can I help?" and not msg.interrupted

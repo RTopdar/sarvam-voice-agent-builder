@@ -8,10 +8,10 @@ heard and settles the ledger with an estimate for the LLM call that never got it
 import asyncio
 import contextlib
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -330,20 +330,33 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
     finally:
         result.interrupted = not completed
         result.total_ms = int((clock() - started) * MS)
-        if tts is not None:
-            with contextlib.suppress(Exception):
-                await tts.close()
-        events = []
-        try:
-            save = _persist(deps, turn, result)
-            events = await save if completed else await asyncio.shield(save)
-        except Exception as exc:  # noqa: BLE001  # the caller still gets TurnDone; the ledger gap is logged
-            log.error("turn.persist_failed", turn_id=str(turn.id), error=type(exc).__name__)
+        events = await _unstoppable(_wrap_up(deps, tts, turn, result))
     log.info("turn.done", turn_id=str(turn.id), gap_ms=result.gap_ms, segments=len(result.segments))
     yield TurnDone(
         turn_id=turn.id, usage=usage_items(events), cost_inr=sum_cost(events),
         latency=turn_latency(result), interrupted=False,
     )  # fmt: skip
+
+
+async def _unstoppable[T](work: Coroutine[Any, Any, T]) -> T:
+    """A barge-in must not lose a turn mid-save: finish the work, then let the cancel through."""
+    task = asyncio.ensure_future(work)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.shield(task)
+        raise
+
+
+async def _wrap_up(deps: TurnDeps, tts: TtsSession | None, turn, result: TurnResult):  # noqa: ANN001, ANN202
+    if tts is not None:
+        with contextlib.suppress(Exception):
+            await tts.close()
+    try:
+        return await _persist(deps, turn, result)
+    except Exception as exc:  # noqa: BLE001  # the caller still gets TurnDone; the ledger gap is logged
+        log.error("turn.persist_failed", turn_id=str(turn.id), error=type(exc).__name__)
+        return []
 
 
 async def _open(deps: TurnDeps, state: CallState, inp: TurnInput):  # noqa: ANN202

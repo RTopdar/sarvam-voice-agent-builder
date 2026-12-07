@@ -13,6 +13,7 @@ status: stable
 
 - Per agent pass, one LLM task (`stream_llm_turn` into `SentenceChunker` into `tts.speak`) and one TTS task (`tts.audio()`) feed a queue the generator drains. Sentences stay under 500 chars; reasoning never reaches TTS.
 - Handoff: the incoming agent gets `HandoffBriefing` and no `transfer_to` that turn; `tts.reconfigure` swaps the voice (D-TTS-3). `state.active_agent_id` and `handoff_count` are updated; the cap removes the tool. No `?` in the incoming first message sets `HandoffEvent.confirmed=False` and logs `handoff.unconfirmed`.
+- Closing TTS and saving the turn is shielded: a cancel (barge-in) that lands there waits for the commit, so a finished turn is never lost.
 - Failures: an LLM exception gives `ErrorEv(llm_failed)` then `APOLOGY_TEXT`; a TTS exception or a `TtsFailed` event gives `ErrorEv(tts_failed)`; an empty answer speaks `FALLBACK_TEXT` (length cut) or `APOLOGY_TEXT` (cap or refused handoff).
 - Cancel (barge-in): `finally` persists what was heard (`SpokenTracker` = sentences whose first audio chunk was yielded), `interrupted=true`, and an estimated LLM row from `partial_units`. No `TurnDone` and no latency samples for a cut-off turn.
 
