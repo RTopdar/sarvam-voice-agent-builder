@@ -4,6 +4,7 @@ import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap.core.retry import db_retry
 from vap.core.sarvam_voices import is_known_speaker
 from vap.models.agent import Agent
 from vap.models.app import App
@@ -120,6 +121,7 @@ async def create_agent(
     return agent
 
 
+@db_retry
 async def update_agent(
     session: AsyncSession, agent_id: UUID, data: AgentUpdate, catalog: ModelCatalog
 ) -> Agent:
@@ -143,6 +145,7 @@ async def update_agent(
     return agent
 
 
+@db_retry
 async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
     agent = await get_agent(session, agent_id)
     await repo.lock_app(session, agent.app_id)
@@ -155,6 +158,7 @@ async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
     log.info("agent.deactivated", agent_id=str(agent_id))
 
 
+@db_retry
 async def switch_orchestrator(session: AsyncSession, app_id: UUID, agent_id: UUID) -> Agent:
     app = await _require_app(session, app_id, lock=True)
     target = await get_agent(session, agent_id)

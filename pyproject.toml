@@ -23,6 +23,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.10",
     "sqlmodel>=0.0.50",
     "structlog>=26.1.0",
+    "tenacity>=9.2.1",
     "tiktoken>=0.14.0",
     "uuid-utils>=0.20.0",
     "uvicorn[standard]>=0.55.0",

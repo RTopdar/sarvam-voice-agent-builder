@@ -7,6 +7,7 @@ import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap.core.retry import db_retry
 from vap.models.enums import PriceUnit
 from vap.models.price import Price
 from vap.repositories import prices as repo
@@ -45,6 +46,7 @@ async def create_price(session: AsyncSession, data: PriceCreate) -> Price:
     return price
 
 
+@db_retry
 async def update_price(session: AsyncSession, price_id: UUID, data: PriceUpdate) -> Price:
     price = await repo.get_price(session, price_id)
     if price is None:

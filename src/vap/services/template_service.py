@@ -4,6 +4,7 @@ import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap.core.retry import db_retry
 from vap.models.agent import PromptTemplate
 from vap.repositories import templates as repo
 from vap.schemas.template import TemplateCreate, TemplateUpdate
@@ -38,6 +39,7 @@ async def create_template(session: AsyncSession, data: TemplateCreate) -> Prompt
     return template
 
 
+@db_retry
 async def update_template(
     session: AsyncSession, template_id: UUID, data: TemplateUpdate
 ) -> PromptTemplate:
