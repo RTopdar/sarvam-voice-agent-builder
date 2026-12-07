@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { Alert, Box, Button, Stack } from "@mui/material";
 import { useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, type Control } from "react-hook-form";
 import { useNavigate, useParams } from "react-router";
 import { FormSection } from "../../components/FormSection";
 import { FormSkeleton } from "../../components/Skeletons";
@@ -36,6 +36,12 @@ export default function AgentEditorPage() {
   return <AgentEditor key={agentId ?? "new"} appId={appId} agent={agent.data} />;
 }
 
+/** Watches the prompt fields here so typing does not re-render the whole editor. */
+function LiveTokenMeter({ appId, control }: { appId: string; control: Control<AgentForm> }) {
+  const [instructions, tone] = useWatch({ control, name: ["instructions", "tone"] });
+  return <TokenMeter appId={appId} instructions={instructions} tone={tone} />;
+}
+
 function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
   const navigate = useNavigate();
   const isNew = !agent;
@@ -54,7 +60,6 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
     defaultValues: agent ? toForm(agent) : emptyAgent,
   });
   const [saved, setSaved] = useState<AgentForm>(agent ? toForm(agent) : emptyAgent);
-  const [instructions, tone] = useWatch({ control, name: ["instructions", "tone"] });
 
   const onSubmit = async (values: AgentForm) => {
     setMessage(null);
@@ -129,7 +134,7 @@ function AgentEditor({ appId, agent }: { appId: string; agent?: Agent }) {
         {/* A new agent has nothing to be dirty against, so its Save is always available. */}
         <SaveBar dirty={isNew || formState.isDirty} saving={formState.isSubmitting} onDiscard={() => reset(saved)} />
       </Stack>
-      <TokenMeter appId={appId} instructions={instructions} tone={tone} />
+      <LiveTokenMeter appId={appId} control={control} />
       <ConfirmDialog
         open={confirm !== null}
         title={confirm === "orchestrator" ? "Make this agent the orchestrator?" : "Deactivate this agent?"}
