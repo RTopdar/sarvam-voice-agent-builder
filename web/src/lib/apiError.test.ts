@@ -13,6 +13,10 @@ describe("errorMessage", () => {
     const e = { status: 503, data: { error: { message: "busy", request_id: "r2" } } };
     expect(errorMessage(e)).toBe(`${UNREACHABLE} (ref r2)`);
   });
+  it("shows a specific 503 message instead of the generic one", () => {
+    const e = { status: 503, data: { error: { code: "service_unavailable", message: "Tokenizer unavailable" }, detail: "Tokenizer unavailable" } };
+    expect(errorMessage(e)).toBe("Tokenizer unavailable");
+  });
   it("falls back to detail string, then first 422 item, then fallback", () => {
     expect(errorMessage({ status: 400, data: { detail: "bad" } })).toBe("bad");
     expect(errorMessage({ status: 422, data: { detail: [{ msg: "required" }] } })).toBe("required");

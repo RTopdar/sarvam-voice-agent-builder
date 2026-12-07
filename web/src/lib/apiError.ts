@@ -23,7 +23,7 @@ export function errorMessage(e: unknown, fallback = "Request failed"): string {
   const ref = envelope?.request_id ? ` (ref ${envelope.request_id})` : "";
   const network = status === "FETCH_ERROR" || status === "TIMEOUT_ERROR";
   // Specific 5xx messages (e.g. "Tokenizer unavailable") stay; generic server/DB failures get the friendly text.
-  const generic = envelope?.code === "internal_error" || envelope?.code === "service_unavailable" || typeof detail !== "string";
+  const generic = envelope?.code === "internal_error" || typeof detail !== "string";
   if (network || (typeof status === "number" && status >= 500 && generic)) return UNREACHABLE + ref;
   if (envelope?.message) return envelope.message + ref;
   if (typeof detail === "string") return detail;
