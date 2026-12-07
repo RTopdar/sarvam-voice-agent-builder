@@ -18,7 +18,8 @@ export const busiest = (rows: LatencyStats[], stage: string) =>
 const METRICS = [
   { stage: "greet", label: "First hello after the call starts", budget: 2000, info: "How long from the call connecting until the agent starts saying hello.", hint: "shorten the greeting or pick a faster voice" },
   { stage: "eos", label: "Time to notice you stopped talking", budget: 1000, info: "How long the agent waits to be sure you finished your sentence before it starts thinking.", hint: "lower the silence wait setting" },
-  { stage: "e2e", label: "Wait after you finish your sentence (90% of the time under)", budget: GAP_BUDGET_MS, info: "From the moment you stop talking until you hear the first sound of the reply. This is the number callers feel.", hint: "lower the silence wait setting or pick a faster model" },
+  { stage: "e2e", gap: "first_turn" as const, label: "First reply, wait after you finish your sentence (90% of the time under)", budget: GAP_BUDGET_MS, info: "From the moment you stop talking until you hear the reply, for the first thing you say in a call.", hint: "lower the silence wait setting or pick a faster model" },
+  { stage: "e2e", gap: "later_turns" as const, label: "Later replies, wait after you finish your sentence (90% of the time under)", budget: GAP_BUDGET_MS, info: "The same wait for everything you say after that. This is the number callers feel for most of the call.", hint: "lower the silence wait setting or pick a faster model" },
 ];
 
 function verdict(ms: number, budget: number, over?: boolean): { tone: Tone; text: string } {
@@ -35,9 +36,11 @@ function Guide() {
       <AccordionDetails>
         <Stack spacing={1}>
           <Typography variant="body2"><b>Reading this page.</b> p50 is the typical call: half of calls are faster than this. p90 means 9 out of 10 calls are faster than this. p95 means 19 out of 20.</Typography>
-          <Typography variant="body2"><b>First response after call start</b> (greeting time) is how soon the agent says hello.</Typography>
-          <Typography variant="body2"><b>Time to detect end of speech</b> is how long the agent waits to be sure you stopped talking.</Typography>
-          <Typography variant="body2"><b>Time to first reply sound</b> is the response gap: from you stopping until you hear the reply begin. The target is for p90 to stay under 1 s, because longer pauses feel like the line went dead.</Typography>
+          <Typography variant="body2"><b>Greeting time</b> (first response after call start) is how soon the agent says hello.</Typography>
+          <Typography variant="body2"><b>End-of-speech time</b> is how long the agent waits to be sure you stopped talking.</Typography>
+          <Typography variant="body2"><b>First reply</b> is the response gap for the first thing you say: from you stopping until you hear the reply begin. It is often slower and is not part of the over-budget check.</Typography>
+          <Typography variant="body2"><b>Later replies</b> is the same gap for everything after that. The target is for p90 to stay under 1 s, because longer pauses feel like the line went dead.</Typography>
+          <Typography variant="body2"><b>Interruptions</b> counts turns where the agent was cut off. An interrupted turn records no timing, so it is left out of the numbers above.</Typography>
         </Stack>
       </AccordionDetails>
     </Accordion>
@@ -60,11 +63,11 @@ export function HealthSummary({ days }: { days: number }) {
           <Stack spacing={2}>
             {METRICS.map((m) => {
               const r = busiest(rows, m.stage);
-              const ms = r?.total_p90 ?? null;
-              if (ms === null) return <Typography key={m.stage} variant="body2" color="text.secondary">{m.label}: no data yet</Typography>;
-              const v = verdict(ms, m.budget, m.stage === "e2e" ? r?.over_budget : undefined);
+              const ms = (m.gap ? r?.[m.gap]?.p90 : r?.total_p90) ?? null;
+              if (ms === null) return <Typography key={m.label} variant="body2" color="text.secondary">{m.label}: no data yet</Typography>;
+              const v = verdict(ms, m.budget, m.gap === "later_turns" ? r?.over_budget : undefined);
               return (
-                <Stack key={m.stage} spacing={0.5}>
+                <Stack key={m.label} spacing={0.5}>
                   <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
                     <Typography variant="body2">{m.label}: {(ms / 1000).toFixed(1)} s</Typography>
                     <StatusChip tone={v.tone} label={v.text} />

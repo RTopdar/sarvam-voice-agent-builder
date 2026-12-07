@@ -111,6 +111,12 @@ export interface ModelOption {
   stale: boolean;
 }
 
+export interface GapStats {
+  n: number;
+  p50: number | null;
+  p90: number | null;
+  p95: number | null;
+}
 export interface LatencyStats {
   model_id: string;
   stage: string;
@@ -125,6 +131,9 @@ export interface LatencyStats {
   total_p95: number | null;
   tokens_per_s_p50: number | null;
   over_budget: boolean;
+  // e2e rows only; null for every other stage. over_budget judges later_turns.p90.
+  first_turn: GapStats | null;
+  later_turns: GapStats | null;
 }
 
 export interface PromptPreviewRequest {

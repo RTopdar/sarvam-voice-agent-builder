@@ -18,6 +18,7 @@ const cols: Column<ConversationSummary>[] = [
   { key: "started", header: "Started", render: (c) => new Date(c.started_at).toLocaleString(), sortValue: (c) => c.started_at },
   { key: "duration", header: "Duration", numeric: true, render: (c) => seconds(c.duration_ms) },
   { key: "turns", header: "Turns", numeric: true, render: (c) => c.turns },
+  { key: "interrupted", header: "Interruptions", numeric: true, render: (c) => c.interrupted_turns },
   { key: "handoffs", header: "Handoffs", numeric: true, render: (c) => c.handoff_count },
   { key: "cost", header: "Cost", numeric: true, render: (c) => inr(c.price_known ? c.cost_inr : null) },
 ];

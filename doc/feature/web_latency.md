@@ -15,4 +15,4 @@ status: stable
 
 ## UI (redesign)
 
-Toolbar with Source, Stage and a 1/7/30 day toggle; `StatCard` row (over budget shows error border plus "Over budget" text and keeps `data-over-budget`); TTFT chart uses validated chart colours, a dashed budget line (default 1000 ms, mirrored from backend config) and a "Show as table" toggle.
+Toolbar with Source, Stage and a 1/7/30 day toggle; `StatCard` row with separate "First reply" and "Later replies" gap p90 ("No data yet" when null; only later replies can be over budget: error border, "Over budget" text, `data-over-budget`); TTFT chart uses validated chart colours, a dashed budget line (default 1000 ms, mirrored from backend config) and a "Show as table" toggle.

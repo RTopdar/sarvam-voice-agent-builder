@@ -7,7 +7,7 @@ import ConversationsPage from "./ConversationsPage";
 afterEach(() => vi.unstubAllGlobals());
 const summary = (o: object) => ({
   id: "c1", app_id: "a1", app_name: "Support", user_id: "u-1234", started_at: "2026-12-06T10:00:00Z", ended_at: null,
-  ended_reason: null, duration_ms: 65000, turns: 3, handoff_count: 1, cost_inr: "1.5", price_known: true, ...o,
+  ended_reason: null, duration_ms: 65000, turns: 3, interrupted_turns: 1, handoff_count: 1, cost_inr: "1.5", price_known: true, ...o,
 });
 const lat = { eos_ms: 300, stt_ms: 120, llm_ttft_ms: 450, tts_ttfb_ms: 200, gap_ms: 1070, greet_ms: null };
 const detail = {
@@ -40,7 +40,8 @@ it("detail shows handoff and interrupted tags", async () => {
   expect(await screen.findByText("Wrong invoice")).toBeInTheDocument();
   expect(screen.getByText("Confirmed")).toBeInTheDocument();
   expect(screen.getAllByText("Interrupted").length).toBeGreaterThan(0);
-  expect(screen.getByText("1 interruption")).toBeInTheDocument();
+  expect(screen.getByText("Interrupted turns").parentElement).toHaveTextContent("Interrupted turns1");
+  expect(screen.getByText(/record no timing/)).toBeInTheDocument();
 });
 
 it("turn table shows gap decomposition", async () => {
@@ -60,3 +61,11 @@ it("shows an actionable error", async () => {
   renderRoute("/conversations/:id", <ConversationDetailPage />, "/conversations/c1");
   expect(await screen.findByText(/Could not load this conversation/, {}, { timeout: 5000 })).toBeInTheDocument();
 }, 10000);
+
+it("list has an interruption count column", async () => {
+  stubApi({ "GET /admin/conversations": () => json([summary({ interrupted_turns: 7 })]), "GET /admin/apps": () => json(apps), "GET /admin/latency": () => json([]) });
+  renderRoute("/", <ConversationsPage />, "/");
+  const table = await screen.findByRole("table", { name: "Conversations" });
+  expect(within(table).getByRole("columnheader", { name: "Interruptions" })).toBeInTheDocument();
+  expect(await within(table).findByText("7")).toBeInTheDocument();
+});

@@ -22,7 +22,7 @@ export function LatencyTable({ rows, label = "Latency" }: { rows: LatencyStats[]
           {rows.map((r) => (
             <TableRow key={`${r.model_id}|${r.stage}|${r.source}`} data-over-budget={r.over_budget}>
               <TableCell>{r.model_id}</TableCell>
-              <TableCell>{r.stage}{r.over_budget && <> <StatusChip tone="error" label="Over budget" icon={<ErrorOutline />} /></>}</TableCell>
+              <TableCell>{r.stage}{r.over_budget && <> <StatusChip tone="error" label="Later replies over budget" icon={<ErrorOutline />} /></>}</TableCell>
               <TableCell>{r.source}</TableCell>
               <TableCell align="right" className="num">{r.n}</TableCell>
               <TableCell align="right" className="num">{Math.round(r.ok_rate * 100)}%</TableCell>

@@ -2,6 +2,7 @@ import { Alert, Box, Paper, Stack, Typography } from "@mui/material";
 import { useParams } from "react-router";
 import { CardSkeleton } from "../../components/Skeletons";
 import { PageHeader } from "../../components/PageHeader";
+import { StatCard } from "../../components/StatCard";
 import { StatusChip } from "../../components/StatusChip";
 import { useGetConversationQuery } from "./conversationsApi";
 import { inr, seconds } from "./format";
@@ -13,13 +14,15 @@ export default function ConversationDetailPage() {
   if (isLoading) return <CardSkeleton rows={4} />;
   if (isError || !data) return <Alert severity="error">Could not load this conversation. It may have been removed; go back to Conversations and pick another, or reload the page.</Alert>;
   const { summary: s, messages, turns, handoffs } = data;
-  const interruptions = turns.filter((t) => t.interrupted).length;
   return (
     <Box>
       <PageHeader title={`Call with ${s.app_name}`}
-        description={`Caller ${s.user_id.slice(0, 8)} · ${new Date(s.started_at).toLocaleString()} · ${seconds(s.duration_ms)} · ${inr(s.cost_inr)}`}
-        status={<StatusChip tone={interruptions ? "warning" : "neutral"} label={`${interruptions} ${interruptions === 1 ? "interruption" : "interruptions"}`} />} />
+        description={`Caller ${s.user_id.slice(0, 8)} · ${new Date(s.started_at).toLocaleString()} · ${seconds(s.duration_ms)} · ${inr(s.cost_inr)}`} />
       <Stack spacing={6}>
+        <Box sx={{ maxWidth: 360 }}>
+          <StatCard label="Interrupted turns" value={String(s.interrupted_turns)}
+            footnote="Times the agent was cut off. Interrupted turns record no timing, so their times below are not counted." />
+        </Box>
         <Paper variant="outlined" sx={{ p: 4 }}>
           <Typography variant="h3" component="h2" sx={{ mb: 2 }}>What was said</Typography>
           <Stack spacing={2}>

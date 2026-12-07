@@ -12,7 +12,8 @@ const row = (o: object) => ({
 });
 const rows = [
   row({}), row({ model_id: "m2", ttft_p50: 200, ttft_p90: 800, ttft_p95: 900 }),
-  row({ model_id: "pipeline", stage: "e2e", source: "live", total_p90: 1500, over_budget: true, ttft_p50: null, ttft_p90: null, ttft_p95: null }),
+  row({ model_id: "pipeline", stage: "e2e", source: "live", total_p90: 1500, over_budget: true, ttft_p50: null, ttft_p90: null, ttft_p95: null,
+    first_turn: { n: 2, p50: 1700, p90: 1900, p95: 1900 }, later_turns: { n: 8, p50: 800, p90: 1300, p95: 1400 } }),
 ];
 const mount = () => renderRoute("/", <LatencyPage />, "/");
 const base = { "GET /admin/latency/series": () => json([]) };
@@ -22,7 +23,7 @@ it("over-budget e2e row is highlighted", async () => {
   mount();
   const cell = await screen.findByText("pipeline");
   expect(cell.closest("tr")).toHaveAttribute("data-over-budget", "true");
-  expect(screen.getByText("Response gap p90 (e2e)").closest("[data-over-budget]")).toHaveAttribute("data-over-budget", "true");
+  expect(screen.getByText("Later replies gap p90").closest("[data-over-budget]")).toHaveAttribute("data-over-budget", "true");
 });
 
 it("table renders p50/p90/p95 and ok rate", async () => {
@@ -137,17 +138,19 @@ it("null percentiles render a dash", async () => {
   expect(within(tr).getAllByText("-")).toHaveLength(4);
 });
 
-it("response gap card says no live data yet without e2e rows", async () => {
+it("response gap cards say no data yet without e2e rows", async () => {
   stubApi({ ...base, "GET /admin/latency": () => json([rows[0]]) });
   mount();
-  expect(await screen.findByText("No live data yet")).toBeInTheDocument();
+  expect(await screen.findAllByText("No data yet")).toHaveLength(2);
 });
 
 it("over-budget gap card says so in text, not only colour", async () => {
   stubApi({ ...base, "GET /admin/latency": () => json(rows) });
   mount();
-  expect(await screen.findByText("1500")).toBeInTheDocument();
-  expect(screen.getAllByText("Over budget").length).toBeGreaterThan(0);
+  expect(await screen.findByText("1300")).toBeInTheDocument();
+  expect(screen.getByText("1900")).toBeInTheDocument();
+  expect(screen.getByText("Over budget")).toBeInTheDocument();
+  expect(screen.getByText("Later replies over budget")).toBeInTheDocument();
 });
 
 it("chart with data does not show the empty message", async () => {

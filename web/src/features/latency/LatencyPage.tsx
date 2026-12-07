@@ -22,17 +22,20 @@ function Summary({ rows, gapRows, loading }: { rows: LatencyStats[]; gapRows: La
   const p50 = nums(rows.map((r) => r.ttft_p50));
   const p90 = nums(rows.map((r) => r.ttft_p90));
   const e2e = gapRows.filter((r) => r.stage === "e2e");
-  const gap = nums(e2e.map((r) => r.total_p90));
+  const first = nums(e2e.map((r) => r.first_turn?.p90 ?? null));
+  const later = nums(e2e.map((r) => r.later_turns?.p90 ?? null));
   const samples = rows.reduce((a, r) => a + r.n, 0);
   const ok = rows.reduce((a, r) => a + r.n * r.ok_rate, 0);
   const ms = (xs: number[], pick: (...n: number[]) => number) => ({ value: xs.length ? String(pick(...xs)) : "-", unit: xs.length ? "ms" : undefined });
   const over = e2e.some((r) => r.over_budget);
+  const gapValue = (xs: number[]) => (xs.length ? ms(xs, Math.max) : { value: "No data yet" });
   return (
     <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 4 }}>
       <StatCard loading={loading} label="Best TTFT p50" {...ms(p50, Math.min)} />
       <StatCard loading={loading} label="Worst TTFT p90" {...ms(p90, Math.max)} />
-      <StatCard loading={loading} label="Response gap p90 (e2e)" {...ms(gap, Math.max)} tone={over ? "error" : "default"}
-        footnote={loading || gap.length ? undefined : "No live data yet"} data-over-budget={over ? "true" : undefined} />
+      <StatCard loading={loading} label="First reply gap p90" {...gapValue(first)} footnote={first.length ? "Not part of the budget check" : undefined} />
+      <StatCard loading={loading} label="Later replies gap p90" {...gapValue(later)} tone={over ? "error" : "default"}
+        footnote={later.length && !over ? "Within budget" : undefined} data-over-budget={over ? "true" : undefined} />
       <StatCard loading={loading} label="Overall OK rate" value={samples ? `${Math.round((ok / samples) * 100)}%` : "-"} />
     </Box>
   );

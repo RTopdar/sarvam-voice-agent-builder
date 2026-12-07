@@ -7,7 +7,7 @@ export interface TurnLatency {
 export interface UsageItem { stage: string; model_id: string; units: Record<string, number>; cost_inr: string | null; estimated: boolean }
 export interface ConversationSummary {
   id: string; app_id: string; app_name: string; user_id: string; started_at: string; ended_at: string | null;
-  ended_reason: string | null; duration_ms: number | null; turns: number; handoff_count: number;
+  ended_reason: string | null; duration_ms: number | null; turns: number; interrupted_turns: number; handoff_count: number;
   cost_inr: string | null; price_known: boolean;
 }
 export interface MessageRead {
