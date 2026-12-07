@@ -38,6 +38,7 @@ Versions the schema defined by the SQLModel tables. `migrations/env.py` runs mig
 | `a0474f6e25ee` | `d4e6f8a0b2c3` | Adds `latency_sample` with `(model_id, created_at)` index. |
 | `29fc7982a0dc` | `a0474f6e25ee` | Adds `ix_latency_sample_created_at`; renames enum types `stage` to `latency_stage` and `samplesource` to `latency_source` with `ALTER TYPE ... RENAME TO` (no data touched, reversible). |
 | `9a2ee7347a0e` | `29fc7982a0dc` | Voice runtime: turn, conversation and message columns; adds `handoff_event`, `usage_event`, `tool_call`; drops `audio_ref`, `parent_run_id`, `depth`; `ALTER TYPE latency_stage ADD VALUE 'greet'` in an autocommit block (downgrade leaves the value) and creates `turnkind`. |
+| `e5f7a9b1c3d4` | `9a2ee7347a0e` | Adds nullable `latency_sample.first_turn` (downgrade drops it). |
 
 Head is `29fc7982a0dc`. Schema now has 14 tables (see [models_base_enums](/doc/feature/models_base_enums.md) and per-model docs).
 
