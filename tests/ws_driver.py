@@ -57,12 +57,12 @@ class WsConn:
 
 
 @contextlib.asynccontextmanager
-async def connect(app: FastAPI, path: str) -> AsyncIterator[WsConn]:
+async def connect(app: FastAPI, path: str, origin: str | None = None) -> AsyncIterator[WsConn]:
     conn = WsConn()
     scope = {
         "type": "websocket", "asgi": {"version": "3.0"}, "scheme": "ws", "path": path.split("?")[0],
         "raw_path": path.split("?")[0].encode(), "query_string": path.partition("?")[2].encode(),
-        "root_path": "", "headers": [], "subprotocols": [], "client": ("test", 1), "server": ("test", 80),
+        "root_path": "", "headers": [(b"origin", origin.encode())] if origin else [], "subprotocols": [], "client": ("test", 1), "server": ("test", 80),
     }  # fmt: skip
 
     async def receive() -> dict[str, Any]:

@@ -15,9 +15,9 @@ from fastapi import APIRouter, WebSocket
 from pydantic import ValidationError
 
 from vap.api.deps import InvalidCredentials, authenticate_access_token
-from vap.core import security
 from vap.core.config import Settings
 from vap.models import User
+from vap.repositories import users as users_repo
 from vap.runtime.call_session import CallSession
 from vap.runtime.events import AuthExpiring, ErrorEv, ServerEvent
 from vap.runtime.pipeline import CallState, TurnDeps
@@ -64,6 +64,8 @@ async def _read_auth(ws: WebSocket, settings: Settings) -> AuthMsg:
     text = msg.get("text")
     if text is None:
         raise _Closing(4400)
+    if len(text.encode()) > settings.voice_max_frame_bytes:
+        raise _Closing(4413)
     try:
         parsed = client_msg_adapter.validate_json(text)
     except ValidationError:
@@ -77,8 +79,8 @@ async def _authenticate(ws: WebSocket, msg: AuthMsg) -> tuple[User, float]:
     state = ws.app.state
     try:
         async with state.session_factory() as db:
-            user = await authenticate_access_token(db, state.settings, msg.token)
-        return user, security.decode_token(state.settings, msg.token, "access").exp
+            user, claims = await authenticate_access_token(db, state.settings, msg.token)
+        return user, claims.exp
     except InvalidCredentials:
         raise _Closing(4401) from None
 
@@ -87,10 +89,10 @@ async def _refresh(ws: WebSocket, auth: _Auth, token: str) -> None:
     state = ws.app.state
     try:
         async with state.session_factory() as db:
-            user = await authenticate_access_token(db, state.settings, token)
+            user, claims = await authenticate_access_token(db, state.settings, token)
         if user.id != auth.user_id:
             raise InvalidCredentials
-        auth.exp = security.decode_token(state.settings, token, "access").exp
+        auth.exp = claims.exp
     except InvalidCredentials:
         await _send(ws, ErrorEv(code="auth_failed", message="Token refresh rejected"))
         return
@@ -110,7 +112,7 @@ async def _receive_loop(ws: WebSocket, session: CallSession, auth: _Auth, settin
         if msg["type"] == "websocket.disconnect":
             return 1000, "client_end"
         data, text = msg.get("bytes"), msg.get("text")
-        if len(data or text or "") > settings.voice_max_frame_bytes:
+        if len(data if data is not None else (text or "").encode()) > settings.voice_max_frame_bytes:
             return 4413, "server_error"
         if data is not None:
             await session.on_audio(data)
@@ -132,21 +134,36 @@ async def _receive_loop(ws: WebSocket, session: CallSession, auth: _Auth, settin
             await _send(ws, ErrorEv(code="unsupported", message="Already authenticated"))
 
 
-async def _expiry_watch(ws: WebSocket, auth: _Auth, lead_s: int) -> Outcome:
+async def _still_active(ws: WebSocket, user_id: object) -> bool:
+    try:
+        async with ws.app.state.session_factory() as db:
+            user = await users_repo.get_by_id(db, user_id)  # type: ignore[arg-type]
+    except Exception as exc:  # noqa: BLE001  # a DB blip must not drop a live call
+        log.warning("ws.recheck_failed", error=type(exc).__name__)
+        return True
+    return user is not None and user.is_active
+
+
+async def _expiry_watch(ws: WebSocket, auth: _Auth, settings: Settings) -> Outcome:
+    next_check = time.monotonic() + settings.auth_recheck_s
     while True:
         remaining = auth.exp - time.time()
         if remaining <= 0:
             return 4401, "auth_expired"
-        if remaining > lead_s:
-            wait = remaining - lead_s
+        if remaining > settings.auth_expiring_lead_s:
+            wait = remaining - settings.auth_expiring_lead_s
         else:
             if auth.warned_exp != auth.exp:
                 auth.warned_exp = auth.exp
                 await _send(ws, AuthExpiring(expires_in_s=int(remaining)))
             wait = remaining
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(auth.changed.wait(), wait)
+            await asyncio.wait_for(auth.changed.wait(), min(wait, max(next_check - time.monotonic(), 0)))
         auth.changed.clear()
+        if time.monotonic() >= next_check:
+            next_check = time.monotonic() + settings.auth_recheck_s
+            if not await _still_active(ws, auth.user_id):
+                return 4401, "auth_expired"
 
 
 async def _session_closed(session: CallSession) -> Outcome:
@@ -190,7 +207,7 @@ async def _run_call(ws: WebSocket, settings: Settings, user: User, msg: AuthMsg,
         await session.start()
         tasks = [
             asyncio.create_task(_receive_loop(ws, session, auth, settings)),
-            asyncio.create_task(_expiry_watch(ws, auth, settings.auth_expiring_lead_s)),
+            asyncio.create_task(_expiry_watch(ws, auth, settings)),
             asyncio.create_task(_session_closed(session)),
         ]
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -213,18 +230,30 @@ async def conversations_ws(ws: WebSocket) -> None:
     settings: Settings = state.settings
     structlog.contextvars.clear_contextvars()
     await ws.accept()
-    state.active_calls += 1
-    code = 1011
+    code, preauth = 1011, True
+    state.preauth_sockets += 1
     try:
-        if state.active_calls > settings.voice_max_concurrent_calls:
+        origin = ws.headers.get("origin")
+        if origin is not None and origin not in settings.ws_allowed_origins:
+            raise _Closing(4403)
+        if state.preauth_sockets > settings.voice_max_preauth_sockets:
             raise _Closing(4429)
         msg = await _read_auth(ws, settings)
         user, exp = await _authenticate(ws, msg)
-        code = await _run_call(ws, settings, user, msg, exp)
+        state.preauth_sockets -= 1
+        preauth = False
+        state.active_calls += 1  # only authenticated callers take a call slot
+        try:
+            if state.active_calls > settings.voice_max_concurrent_calls:
+                raise _Closing(4429)
+            code = await _run_call(ws, settings, user, msg, exp)
+        finally:
+            state.active_calls -= 1
     except _Closing as closing:
         code = closing.code
     except Exception as exc:  # noqa: BLE001
         log.error("ws.failed", error=type(exc).__name__)
     finally:
-        state.active_calls -= 1
+        if preauth:
+            state.preauth_sockets -= 1
         await _close(ws, code)

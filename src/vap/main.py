@@ -69,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # shortcut: per-process count; move to Postgres/Redis when running more than one worker
     app.state.active_calls = 0
+    app.state.preauth_sockets = 0
     register_error_handlers(app)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router)

@@ -141,7 +141,7 @@ uv run alembic upgrade head
 uv run python -m vap.cli seed-prices
 uv run python -m vap.cli seed-demo         # optional: demo app + 5 agents (incl. Bengali), seeded once (skipped if demo-bank ever existed)
 uv run python -m vap.cli create-admin --email you@example.com --password 'choose-a-strong-password'
-uv run uvicorn vap.main:create_app --factory --reload
+uv run uvicorn vap.main:create_app --factory --reload --ws-max-size 16000
 
 # second terminal
 cd web
@@ -285,7 +285,7 @@ The web suite has 88 tests at the time of writing (vitest, all passing). The bac
 
 - The `sarvam-105b` and `sarvam-105b-conversations` introductory price ends on 2026-12-31. After that the model picker shows "price unknown" until you add the new price on the Prices page. No successor price is seeded.
 - Rate limiting is per process and in memory (see Security notes).
-- Deploy behind a reverse proxy with `uvicorn vap.main:create_app --factory --proxy-headers --forwarded-allow-ips=<proxy ip>`. Without it every request appears to come from the proxy's IP and shares one rate-limit bucket. List only your proxy's IP, never `*`, or clients can spoof their address.
+- Deploy behind a reverse proxy with `uvicorn vap.main:create_app --factory --ws-max-size 16000 --proxy-headers --forwarded-allow-ips=<proxy ip>`. Without it every request appears to come from the proxy's IP and shares one rate-limit bucket. List only your proxy's IP, never `*`, or clients can spoof their address.
 
 ## Roadmap
 

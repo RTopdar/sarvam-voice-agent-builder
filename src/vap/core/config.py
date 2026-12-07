@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     voice_max_concurrent_calls: int = Field(default=5, gt=0)
     voice_auth_timeout_s: int = Field(default=5, gt=0)
     voice_max_frame_bytes: int = Field(default=16000, gt=0)
+    voice_max_preauth_sockets: int = Field(default=20, gt=0)  # sockets still waiting to authenticate
+    auth_recheck_s: int = Field(default=60, gt=0)  # a live call re-checks its user is still active
+    ws_allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     auth_expiring_lead_s: int = Field(default=60, gt=0)  # warn the client this long before the token expires
 
     langfuse_host: str = "http://localhost:3000"

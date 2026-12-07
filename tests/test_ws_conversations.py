@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -173,10 +174,10 @@ async def test_malformed_json_gets_bad_message(env: Env) -> None:
 
 
 async def test_oversize_frame_closes_4413(env: Env) -> None:
-    env.tune(voice_max_frame_bytes=100)
+    env.tune(voice_max_frame_bytes=1000)
     async with connect(env.app, PATH) as conn:
         await ready(conn, env)
-        await conn.send_bytes(bytes(101))
+        await conn.send_bytes(bytes(1001))
         assert await conn.closed() == 4413
 
 
@@ -185,6 +186,7 @@ async def test_concurrent_call_limit_closes_4429(env: Env) -> None:
     async with connect(env.app, PATH) as first:
         await ready(first, env)
         async with connect(env.app, PATH) as second:
+            await second.send_json(env.auth())
             assert await second.closed() == 4429
 
 
@@ -254,3 +256,43 @@ async def test_greeting_audio_before_any_caller_audio(env: Env) -> None:
         while not isinstance(ev := await conn.receive(), bytes):
             pass
         assert len(ev) > 0
+
+
+async def test_oversize_auth_frame_closes_4413(env: Env) -> None:
+    env.tune(voice_max_frame_bytes=100)
+    async with connect(env.app, PATH) as conn:
+        await conn.send_json(env.auth())
+        assert await conn.closed() == 4413
+
+
+async def test_idle_preauth_sockets_do_not_block_authenticated_caller(env: Env) -> None:
+    env.tune(voice_max_concurrent_calls=1, voice_auth_timeout_s=3)
+    async with contextlib.AsyncExitStack() as stack:
+        for _ in range(5):
+            await stack.enter_async_context(connect(env.app, PATH))
+        async with connect(env.app, PATH) as conn:
+            await ready(conn, env)
+
+
+async def test_preauth_socket_cap_closes_4429(env: Env) -> None:
+    env.tune(voice_max_preauth_sockets=1, voice_auth_timeout_s=3)
+    async with connect(env.app, PATH), connect(env.app, PATH) as second:
+        assert await second.closed() == 4429
+
+
+async def test_foreign_origin_closes_4403_and_missing_origin_allowed(env: Env) -> None:
+    async with connect(env.app, PATH, origin="https://evil.example") as conn:
+        assert await conn.closed() == 4403
+    async with connect(env.app, PATH, origin="http://localhost:5173") as conn:
+        await ready(conn, env)
+
+
+async def test_deactivated_user_call_ends_4401(env: Env) -> None:
+    env.tune(auth_recheck_s=1)
+    async with connect(env.app, PATH) as conn:
+        await ready(conn, env)
+        async with env.factory() as s:
+            env.user.is_active = False
+            s.add(env.user)
+            await s.commit()
+        assert await conn.closed() == 4401

@@ -33,7 +33,9 @@ class InvalidCredentials(Exception):
     """Bad, expired or wrong-type token, or the user is gone or inactive."""
 
 
-async def authenticate_access_token(session: AsyncSession, settings: Settings, token: str) -> User:
+async def authenticate_access_token(
+    session: AsyncSession, settings: Settings, token: str
+) -> tuple[User, security.TokenClaims]:
     try:
         claims = security.decode_token(settings, token, "access")
     except (jwt.PyJWTError, ValidationError) as exc:
@@ -41,14 +43,14 @@ async def authenticate_access_token(session: AsyncSession, settings: Settings, t
     user = await repo.get_by_id(session, claims.sub)
     if user is None or not user.is_active:
         raise InvalidCredentials
-    return user
+    return user, claims
 
 
 async def get_current_user(
     token: Annotated[str, Depends(oauth2)], settings: SettingsDep, session: SessionDep
 ) -> User:
     try:
-        user = await authenticate_access_token(session, settings, token)
+        user, _ = await authenticate_access_token(session, settings, token)
     except InvalidCredentials as exc:
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED, "Invalid credentials", {"WWW-Authenticate": "Bearer"}

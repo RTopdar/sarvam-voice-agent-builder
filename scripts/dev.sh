@@ -135,7 +135,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # setsid gives each child its own process group so the whole tree (reload workers, vite) dies together.
-setsid uv run uvicorn vap.main:create_app --factory --reload --port 8000 >.run/api.log 2>&1 &
+setsid uv run uvicorn vap.main:create_app --factory --reload --port 8000 --ws-max-size 16000 >.run/api.log 2>&1 &
 pids+=($!)
 if [ "$WEB" = 1 ]; then
   (cd web && exec setsid npm run dev >../.run/web.log 2>&1) &
