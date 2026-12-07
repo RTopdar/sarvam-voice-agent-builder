@@ -49,13 +49,13 @@ export class FakeAudioContext {
 }
 export class FakeWorkletNode {
   static last: FakeWorkletNode | null = null;
-  port: { onmessage: ((e: { data: Float32Array }) => void) | null } = { onmessage: null };
+  port: { onmessage: ((e: { data: ArrayBuffer }) => void) | null } = { onmessage: null };
   constructor() {
     FakeWorkletNode.last = this;
   }
   connect() {}
   disconnect() {}
-  emit(samples: Float32Array) {
-    this.port.onmessage?.({ data: samples });
+  emit(pcm: ArrayBuffer) {
+    this.port.onmessage?.({ data: pcm });
   }
 }

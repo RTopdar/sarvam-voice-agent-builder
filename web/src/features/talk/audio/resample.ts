@@ -1,4 +1,5 @@
 export const TARGET_RATE = 16000;
+export const FRAME_SAMPLES = 512; // 32 ms at 16 kHz, the VAD window the server expects
 
 const toInt16 = (v: number) => Math.max(-32768, Math.min(32767, Math.round(v * 32768)));
 
@@ -28,3 +29,20 @@ export function createDownsampler(inRate: number): (block: Float32Array) => Int1
 }
 
 export const downsampleTo16k = (input: Float32Array, inRate: number): Int16Array => createDownsampler(inRate)(input);
+
+/** Downsamples a stream of blocks and emits each full PCM16 frame of FRAME_SAMPLES. */
+export function createFramer(inRate: number, emit: (pcm: ArrayBuffer) => void): (block: Float32Array) => void {
+  const downsample = createDownsampler(inRate);
+  let frame = new Int16Array(FRAME_SAMPLES);
+  let filled = 0;
+  return (block) => {
+    for (const v of downsample(block)) {
+      frame[filled++] = v;
+      if (filled === FRAME_SAMPLES) {
+        emit(frame.buffer);
+        frame = new Int16Array(FRAME_SAMPLES);
+        filled = 0;
+      }
+    }
+  };
+}
