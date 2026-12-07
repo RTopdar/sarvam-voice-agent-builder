@@ -12,6 +12,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from vap.core.config import Settings
 from vap.models.agent import Agent
 from vap.voice.protocols import (
+    MAX_TTS_CHARS,
     SttConfig,
     SttEvent,
     SttFactory,
@@ -62,8 +63,8 @@ class StubTts:
         self._queue: asyncio.Queue[TtsEvent | None] = asyncio.Queue()
 
     async def speak(self, text: str) -> None:
-        if len(text) >= 500:
-            raise ValueError("tts text must be under 500 chars")
+        if len(text) >= MAX_TTS_CHARS:
+            raise ValueError(f"tts text must be under {MAX_TTS_CHARS} chars, got {len(text)}")
         self.spoken.append((self.cfg.speaker, text))
         samples = self.cfg.sample_rate * MS_PER_CHAR * len(text) // 1000
         self._queue.put_nowait(TtsAudio(bytes(2 * samples)))

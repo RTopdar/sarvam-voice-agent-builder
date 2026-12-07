@@ -10,12 +10,14 @@ import structlog
 from pydantic import SecretStr
 from sarvamai import AsyncSarvamAI
 
+from vap.voice.connect_retry import open_socket
 from vap.voice.protocols import (
     MAX_TTS_CHARS,
     TtsAudio,
     TtsConfig,
     TtsEvent,
     TtsFactory,
+    TtsFailed,
     TtsSegmentDone,
     TtsSession,
 )
@@ -84,7 +86,7 @@ class SarvamTtsSession:
 
     async def _open(self) -> Any:
         await self._drop()
-        ws = await self._stack.enter_async_context(self._connect(self._cfg))
+        ws = await open_socket(self._stack, lambda: self._connect(self._cfg))
         await ws.configure(**_configure_kwargs(self._cfg))
         self._ws = ws
         self._tasks = [
@@ -109,6 +111,7 @@ class SarvamTtsSession:
             await ws.ping()
 
     async def _read(self, ws: Any, queue: "asyncio.Queue[TtsEvent | None]") -> None:
+        reason = ""
         try:
             while True:
                 msg = await ws.recv()
@@ -118,18 +121,20 @@ class SarvamTtsSession:
                     self._pending = max(0, self._pending - 1)
                     queue.put_nowait(TtsSegmentDone())
                 elif msg.type == "error":
-                    log.warning("tts_provider_error", code=getattr(msg.data, "code", None))
+                    code = getattr(msg.data, "code", None)
+                    log.warning("tts_provider_error", code=code)
                     if self._pending:  # the failed sentence will never get its completion event
-                        self._pending -= 1
-                        queue.put_nowait(TtsSegmentDone())
+                        reason = str(code)
+                        break
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - socket ended; the next speak reconnects
-            log.warning("tts_socket_closed", error=type(exc).__name__)
+            reason = type(exc).__name__
+            log.warning("tts_socket_closed", error=reason)
         if self._ws is ws:
             self._ws = None
-            for _ in range(self._pending):  # unblock a turn waiting on sentences that will never finish
-                queue.put_nowait(TtsSegmentDone())
+            if self._pending:  # unblock a turn waiting on sentences that will never finish
+                queue.put_nowait(TtsFailed(reason))
             self._pending = 0
 
 

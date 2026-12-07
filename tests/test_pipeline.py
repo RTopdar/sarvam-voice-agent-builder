@@ -14,6 +14,7 @@ from vap.models.enums import MessageRole, RunStatus, SampleSource, Stage, TurnKi
 from vap.repositories.conversations import count_tool_calls
 from vap.runtime import pipeline
 from vap.runtime.events import AgentTextDelta, AudioStart, AudioStop, ErrorEv, TurnDone
+from vap.voice.protocols import TtsFailed
 
 HELLO = [[content("Hello there."), content(" How can I help?"), usage(10, 8)]]
 
@@ -233,6 +234,26 @@ async def test_completed_turn_with_dead_tts_still_stores_assistant_message(sessi
     async with session_factory() as s:
         msg = (await s.execute(select(Message).where(col(Message.role) == MessageRole.assistant))).scalar_one()
     assert msg.content == "Hello there. How can I help?" and not msg.interrupted
+
+
+async def test_tts_failed_event_reports_the_error_and_ends_the_turn(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    real = rig.deps().tts_factory
+
+    async def silent(cfg):  # noqa: ANN001, ANN202
+        tts = await real(cfg)
+
+        async def speak(_text: str) -> None:
+            tts._queue.put_nowait(TtsFailed("ConnectionError"))  # noqa: SLF001
+
+        tts.speak = speak  # type: ignore[method-assign]
+        return tts
+
+    deps = replace(rig.deps(), tts_factory=silent)
+    async with asyncio.timeout(3):
+        out = [e async for e in pipeline.run_turn(deps, rig.state(), caller_input())]
+    assert [e.code for e in out if isinstance(e, ErrorEv)] == ["tts_failed"]
+    assert isinstance(out[-1], TurnDone)
 
 
 async def test_unknown_handoff_target_speaks_apology(session_factory) -> None:

@@ -13,6 +13,7 @@ from sarvamai import AsyncSarvamAI
 from sarvamai.types import RealtimeAudioInput, RealtimeEnd, RealtimeSpeechEnd, RealtimeSpeechStart
 
 from vap.core.constants import STT_MODEL
+from vap.voice.connect_retry import open_socket
 from vap.voice.protocols import SttClosed, SttConfig, SttEvent, SttFactory, SttFinal, SttPartial, SttSession
 
 log = structlog.get_logger()
@@ -81,7 +82,7 @@ class SarvamSttSession:
 
     async def _open(self) -> Any:
         await self._drop()
-        ws = await self._stack.enter_async_context(self._connect(self._cfg))
+        ws = await open_socket(self._stack, lambda: self._connect(self._cfg))
         self._ws = ws
         self._reader = asyncio.create_task(self._read(ws, self._begun))
         return ws

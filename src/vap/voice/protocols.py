@@ -75,14 +75,21 @@ class TtsSegmentDone:
     pass
 
 
-TtsEvent = TtsAudio | TtsSegmentDone
+@dataclass(frozen=True)
+class TtsFailed:
+    """The pending sentences will never be voiced; `reason` is a code or class name, never provider text."""
+
+    reason: str
+
+
+TtsEvent = TtsAudio | TtsSegmentDone | TtsFailed
 
 MAX_TTS_CHARS = 500
 
 
 class TtsSession(Protocol):
     async def speak(self, text: str) -> None:
-        """Convert and flush one sentence; ValueError when len(text) >= 500."""
+        """Convert and flush one sentence; ValueError when len(text) >= MAX_TTS_CHARS."""
         ...
 
     async def reconfigure(self, cfg: TtsConfig) -> None:

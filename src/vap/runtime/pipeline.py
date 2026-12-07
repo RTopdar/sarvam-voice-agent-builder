@@ -52,7 +52,7 @@ from vap.services.ledger_service import sum_cost
 from vap.services.prompt_service import count_tokens
 from vap.services.runtime_prompt import GREETING_CUE, HandoffBriefing, build_system_prompt, history_messages
 from vap.voice.chunker import SentenceChunker
-from vap.voice.protocols import TtsAudio, TtsFactory, TtsSession, tts_config_for
+from vap.voice.protocols import TtsAudio, TtsFactory, TtsFailed, TtsSession, tts_config_for
 from vap.voice.stubs import ChatModelFactory
 
 __all__ = ["CallState", "TurnDeps", "TurnInput", "run_turn"]
@@ -184,6 +184,8 @@ class _Turn:
                         if seg.tts_ttfb_ms is None and seg.first_speak_at is not None:
                             seg.tts_ttfb_ms = int((clock() - seg.first_speak_at) * MS)
                         out.put_nowait(_Audio(index, ev.pcm))
+                    elif isinstance(ev, TtsFailed):
+                        tts_failed()
                     else:
                         index, flow.done = index + 1, flow.done + 1
                         finish()

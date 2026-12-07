@@ -7,14 +7,17 @@ from uuid import uuid4
 
 import pytest
 from pydantic import SecretStr
+from sarvamai.core.api_error import ApiError
 from sarvamai.types import (
     RealtimeSessionEnd,
     RealtimeTranscriptFinal,
     RealtimeTranscriptPartial,
 )
+from tenacity import wait_none
 
 from vap.core.config import Settings
 from vap.models.agent import Agent
+from vap.voice.connect_retry import open_socket
 from vap.voice.protocols import (
     SttClosed,
     SttConfig,
@@ -22,6 +25,7 @@ from vap.voice.protocols import (
     SttPartial,
     TtsAudio,
     TtsConfig,
+    TtsFailed,
     TtsSegmentDone,
     tts_config_for,
 )
@@ -235,12 +239,16 @@ class _Socket(FakeTtsSocket):
     ping_raises = False
     error_after_flush = False
     swallow_cancel = False
+    die_after_flush = False
 
     async def ping(self) -> None:
         if self.ping_raises:
             raise ConnectionError
 
     async def flush(self) -> None:
+        if self.die_after_flush:
+            await self.inbound.put(ConnectionResetError())
+            return
         if self.error_after_flush:
             self.sent.append(("flush", None))
             err = SimpleNamespace(type="error", data=SimpleNamespace(code="bad", message="secret text"))
@@ -250,7 +258,10 @@ class _Socket(FakeTtsSocket):
 
     async def recv(self) -> Any:
         try:
-            return await self.inbound.get()
+            item = await self.inbound.get()
+            if isinstance(item, Exception):
+                raise item
+            return item
         except asyncio.CancelledError:
             if self.swallow_cancel:
                 await asyncio.sleep(10)
@@ -281,10 +292,67 @@ async def test_tts_close_survives_failed_keepalive_and_ends_audio(monkeypatch: p
         assert [ev async for ev in s.audio()][-1:] == [TtsSegmentDone()]
 
 
-async def test_tts_provider_error_message_completes_the_segment():
+async def test_tts_provider_error_message_fails_the_segment():
     s, _ = knob_session(error_after_flush=True)
     await s.speak("Hi.")
-    assert (await take(s, 2))[-1] == TtsSegmentDone()
+    assert (await take(s, 2))[-1] == TtsFailed("bad")
+    await s.close()
+
+
+async def test_tts_socket_death_with_a_pending_sentence_fails_it():
+    s, _ = knob_session(die_after_flush=True)
+    await s.speak("Hi.")
+    assert (await take(s, 2))[-1] == TtsFailed("ConnectionResetError")
+    await s.close()
+
+
+def flaky_connect(socket: Any, *failures: Exception) -> tuple[Any, list[int]]:
+    attempts: list[int] = []
+    queued = list(failures)
+
+    @asynccontextmanager
+    async def connect(_cfg: Any):
+        attempts.append(1)
+        if queued:
+            raise queued.pop(0)
+        yield socket
+
+    return connect, attempts
+
+
+@pytest.fixture
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(open_socket.retry, "wait", wait_none())  # type: ignore[attr-defined]
+
+
+@pytest.mark.usefixtures("no_backoff")
+async def test_tts_connect_is_retried_and_the_sentence_sent_once():
+    ws = FakeTtsSocket()
+    connect, attempts = flaky_connect(ws, ConnectionError(), ApiError(status_code=503))
+    s = SarvamTtsSession(CFG, connect)
+    await s.speak("Hi.")
+    assert len(attempts) == 3 and [t for n, t in ws.sent if n == "convert"] == ["Hi."]
+    await s.close()
+
+
+@pytest.mark.usefixtures("no_backoff")
+async def test_connect_retry_gives_up_after_three_attempts_and_skips_auth_errors():
+    connect, attempts = flaky_connect(FakeTtsSocket(), *[ConnectionError()] * 5)
+    with pytest.raises(ConnectionError):
+        await SarvamTtsSession(CFG, connect).speak("Hi.")
+    assert len(attempts) == 3
+    connect, attempts = flaky_connect(FakeTtsSocket(), ApiError(status_code=403))
+    with pytest.raises(ApiError):
+        await SarvamTtsSession(CFG, connect).speak("Hi.")
+    assert len(attempts) == 1
+
+
+@pytest.mark.usefixtures("no_backoff")
+async def test_stt_connect_is_retried():
+    connect, attempts = flaky_connect(FakeSttSocket([]), TimeoutError())
+    s = SarvamSttSession(SttConfig("en-IN"), connect)
+    await s.begin_utterance()
+    assert len(attempts) == 2
     await s.close()
 
 
