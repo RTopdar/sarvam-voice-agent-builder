@@ -57,6 +57,7 @@ class LatencyStats(StrictModel):
     total_p95: int | None
     tokens_per_s_p50: float | None
     over_budget: bool
+    budget_ms: int  # response gap budget `over_budget` is judged against
     first_turn: GapStats | None = None  # e2e only: gap after the caller's first input
     later_turns: GapStats | None = None  # e2e only: every later turn (rows without a flag count here)
 

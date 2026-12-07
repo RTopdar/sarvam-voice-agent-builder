@@ -117,6 +117,7 @@ async def test_e2e_first_turn_split_and_budget_uses_later_turns(session: AsyncSe
     assert (e2e.first_turn.n, e2e.first_turn.p50, e2e.first_turn.p90) == (2, 2000, 2400)
     assert (e2e.later_turns.n, e2e.later_turns.p50, e2e.later_turns.p95) == (4, 400, 700)
     assert e2e.over_budget is False  # a slow first turn alone does not trip the budget
+    assert e2e.budget_ms == 1000
 
 
 async def test_non_e2e_stats_have_no_turn_split(session: AsyncSession) -> None:

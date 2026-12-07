@@ -9,4 +9,4 @@ status: stable
 
 # Latency schemas
 
-`LatencySampleCreate` (internal), `ProbeRequest`, and `LatencyStats` / `LatencyPoint` responses. `LatencyStats.first_turn` and `.later_turns` are `GapStats` (`n`, `p50`, `p90`, `p95`), set for `e2e` only. Produced by [service_latency](/doc/feature/service_latency.md).
+`LatencySampleCreate` (internal), `ProbeRequest`, and `LatencyStats` / `LatencyPoint` responses. `LatencyStats.first_turn` and `.later_turns` are `GapStats` (`n`, `p50`, `p90`, `p95`), set for `e2e` only. `.budget_ms` is the configured `response_gap_budget_ms` that `over_budget` is judged against. Produced by [service_latency](/doc/feature/service_latency.md).

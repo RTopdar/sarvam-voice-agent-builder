@@ -55,6 +55,7 @@ def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
         stage=first.stage,
         source=first.source,
         n=len(rows),
+        budget_ms=budget_ms,
         ok_rate=len(good) / len(rows),
         ttft_p50=percentile(ttft, 50),
         ttft_p90=percentile(ttft, 90),
