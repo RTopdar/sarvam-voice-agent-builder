@@ -28,7 +28,7 @@ from vap.voice.vad import FRAME_BYTES
 
 FIXTURE = Path(__file__).parent / "fixtures" / "audio" / "hi_greeting_16k.wav"
 SILENCE_FRAMES = 35  # past the 700 ms hangover
-EOS_RECORDED = False  # flip to True when CallSession forwards the VAD end-of-speech delay
+EOS_RECORDED = True
 CONFIRM = "As per the info I received, you want a refund for order 77, am I correct? " * 3
 
 
@@ -142,7 +142,6 @@ async def test_full_call_greeting_turn_handoff_bargein_end(
     assert {x.stage for x in samples} >= {Stage.greet, Stage.stt, Stage.llm, Stage.tts, Stage.e2e}
     assert {x.source for x in samples} == {SampleSource.live}
     assert [x.first_turn for x in samples if x.stage == Stage.e2e] == [True]  # the cut-off turn has no gap
-    # CallSession._on_final passes eos_ms=None to TurnInput, so no eos sample is written yet
     assert (Stage.eos in {x.stage for x in samples}) is EOS_RECORDED
     columns = [c for t in SQLModel.metadata.tables.values() for c in t.columns]
     assert not [c for c in columns if c.name == "audio_ref" or isinstance(c.type, LargeBinary)]

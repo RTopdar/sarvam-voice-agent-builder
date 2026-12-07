@@ -12,7 +12,7 @@ status: stable
 `CallSession(deps, state, audio_in, send)` is transport-agnostic: `send(ServerEvent | bytes)` is the only output. `start()` sends `Ready` and starts the greeting turn; `on_audio(pcm)` feeds `AudioIn`; `end(reason)` is idempotent and records `ended_at`, `ended_reason`, `duration_ms`, then sends `CallEnded`; `wait_closed()` returns the reason.
 
 - One turn task at a time, running `run_turn` under `aclosing` and forwarding its output to `send`.
-- A final transcript starts a caller turn (`stt_audio_ms` is the forwarded audio since the last turn).
+- A final transcript starts a caller turn (`stt_audio_ms` is the forwarded audio since the last turn; `eos_ms` is the VAD hangover, last voiced frame to declared end of speech, and feeds the `eos` latency sample).
 - Barge-in: when `audio_in.speech_ms >= barge_in_min_speech_ms` while a turn runs or `clock() < playing_until`, the turn task is cancelled (the pipeline persists the truncated `interrupted` message and estimated usage itself) and only `AudioStop(barge_in)` is sent. `playing_until` accumulates the duration of audio sent, so client-side playback after the turn finished still counts. Shorter speech (echo) does not interrupt.
 - `SttFailed` becomes `ErrorEv(stt_unavailable)`; the call continues.
 - Watchdogs use `asyncio.timeout`: `voice_max_call_s` ends with `max_duration`; `voice_idle_timeout_s` without caller speech ends with `idle`.

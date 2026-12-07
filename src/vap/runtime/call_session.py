@@ -47,6 +47,7 @@ class CallSession:
         self._playing_until = 0.0
         self._billed_ms = 0
         self._speech_end_at = 0.0
+        self._eos_ms: int | None = None
         self._background: list[asyncio.Task[None]] = []
         self._heard = asyncio.Event()
         self._reason: str | None = None
@@ -171,7 +172,8 @@ class CallSession:
                     self._heard.set()
                     await self._send(SpeechStart())
                 case SpeechFinished():
-                    self._speech_end_at = self._clock() - (ev.at_ms - ev.last_voice_ms) / MS
+                    self._eos_ms = ev.at_ms - ev.last_voice_ms
+                    self._speech_end_at = self._clock() - self._eos_ms / MS
                     await self._send(SpeechEnd())
                 case Partial():
                     await self._send(TranscriptPartial(utterance_id=ev.utterance_id, text=ev.text))
@@ -186,7 +188,7 @@ class CallSession:
             await self._interrupt()  # a full utterance always takes the floor
         forwarded = self._audio_in.forwarded_ms
         inp = TurnInput(
-            ev.text, TurnKind.caller, ev.utterance_id, self._speech_end_at, None, ev.eos_to_final_ms,
+            ev.text, TurnKind.caller, ev.utterance_id, self._speech_end_at, self._eos_ms, ev.eos_to_final_ms,
             forwarded - self._billed_ms,
         )  # fmt: skip
         self._billed_ms = forwarded

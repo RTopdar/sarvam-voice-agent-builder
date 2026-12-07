@@ -8,7 +8,7 @@ from tests.fakes.chat import content, usage
 from tests.fakes.pipeline import SpyChat, greeting_input, make_rig
 
 from vap.core.config import get_settings
-from vap.models import Conversation, Message, UsageEvent
+from vap.models import AgentRun, Conversation, Message, UsageEvent
 from vap.models.enums import Stage
 from vap.runtime.call_session import CallSession
 from vap.runtime.events import (
@@ -130,7 +130,9 @@ async def test_final_transcript_starts_turn(session_factory) -> None:
     await call.session.end("client_end")
     async with session_factory() as s:
         users = (await s.execute(select(Message).where(col(Message.role) == "user"))).scalars().all()
+        runs = (await s.execute(select(AgentRun).order_by(col(AgentRun.index)))).scalars().all()
     assert [m.content for m in users] == ["stub transcript"]
+    assert [r.eos_ms for r in runs] == [None, 704]  # 22 silent frames of 32 ms: the 700 ms hangover
 
 
 async def _barge_in_call(session_factory, **settings) -> Call:  # type: ignore[no-untyped-def]
