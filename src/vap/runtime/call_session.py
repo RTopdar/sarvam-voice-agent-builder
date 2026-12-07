@@ -38,6 +38,7 @@ log = structlog.get_logger()
 Send = Callable[[ServerEvent | bytes], Awaitable[None]]
 MS = 1000
 PCM16_BYTES = 2
+STT_CLOSE_TIMEOUT_S = 5.0  # a dead STT must not hold the call slot while it reconnects
 CallReason = Literal["client_end", "max_duration", "idle", "auth_expired", "server_error"]
 
 
@@ -112,7 +113,12 @@ class CallSession:
             await self._cancel_turn()  # run_turn persists the cut-off turn itself
             billed_s = None
             with contextlib.suppress(Exception):
-                billed_s = await self._audio_in.close()
+                try:
+                    async with asyncio.timeout(STT_CLOSE_TIMEOUT_S):
+                        billed_s = await self._audio_in.close()
+                except TimeoutError:
+                    log.warning("call.stt_close_timeout")
+                    await self._audio_in.abort()  # billed_s stays None: bill what we forwarded
             await self._record_stt_remainder(billed_s)
             await self._record_end(reason)
             await self._send_quietly(CallEnded(reason=cast("CallReason", reason)))
@@ -158,6 +164,13 @@ class CallSession:
 
     def _start_turn(self, inp: TurnInput) -> None:
         self._turn_id = None  # the previous turn's id must not label this turn's AudioStop
+
+        def opened(run_id: UUID) -> None:
+            # only now is the audio billed; a turn that never opens leaves it to the next one
+            self._last_run_id = run_id
+            self._billed_ms += inp.stt_audio_ms
+
+        inp.on_open = opened
         self._turn = asyncio.create_task(self._run_turn(inp))
 
     async def _run_turn(self, inp: TurnInput) -> None:
@@ -171,7 +184,7 @@ class CallSession:
                         now = self._clock()
                         self._playing_until = max(self._playing_until, now) + len(ev) / PCM16_BYTES / rate
                     elif isinstance(ev, AudioStart):
-                        self._turn_id = self._last_run_id = ev.turn_id
+                        self._turn_id = ev.turn_id
                     await self._send(ev)
         except Exception as exc:  # noqa: BLE001  # one bad turn must not hang or kill the call
             log.error("call.turn_failed", error=type(exc).__name__)
@@ -240,7 +253,6 @@ class CallSession:
             ev.text, TurnKind.caller, ev.utterance_id, self._speech_end_at, self._eos_ms, ev.eos_to_final_ms,
             forwarded - self._billed_ms,
         )  # fmt: skip
-        self._billed_ms = forwarded
         self._start_turn(inp)
 
     async def _watch_max(self) -> None:

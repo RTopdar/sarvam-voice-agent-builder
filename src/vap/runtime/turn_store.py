@@ -1,5 +1,6 @@
 """Turn persistence: caller message and turn row on open; messages, handoffs, ledger, latency on close."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -50,6 +51,7 @@ class TurnInput:
     eos_ms: int | None  # last voiced frame -> server declares end of speech (VAD hangover)
     stt_ms: int | None  # wait for the STT final after that
     stt_audio_ms: int  # audio forwarded to STT, which is what Sarvam bills (D-STT-4)
+    on_open: Callable[[UUID], None] | None = None  # called once the turn row exists
 
 
 @dataclass

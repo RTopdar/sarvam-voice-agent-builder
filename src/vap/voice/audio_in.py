@@ -20,6 +20,7 @@ log = structlog.get_logger()
 
 # one resend of the whole utterance on a fresh connection; after that the utterance is given up
 RETRIES_PER_UTTERANCE = 1
+ABORT_CLOSE_TIMEOUT_S = 1.0
 
 
 @dataclass(frozen=True)
@@ -156,6 +157,18 @@ class AudioIn:
                 await reader
         self._out.put_nowait(None)
         return self._billed
+
+    async def abort(self) -> None:
+        """For a `close()` that timed out: stop our tasks without waiting for the provider."""
+        self._stopping = True
+        tasks = [t for t in (self._worker, self._reader) if t is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        with suppress(TimeoutError):
+            async with asyncio.timeout(ABORT_CLOSE_TIMEOUT_S):
+                await self._drop_session()
+        self._out.put_nowait(None)
 
     def _signal(self) -> None:
         """Wake the worker task (started on first use) that does the network sends."""

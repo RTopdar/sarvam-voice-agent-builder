@@ -15,7 +15,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 from uuid import UUID
 
 import structlog
@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from vap.core.config import Settings
 from vap.core.constants import APOLOGY_TEXT, FALLBACK_TEXT
-from vap.models import Agent
+from vap.models import Agent, AgentRun
 from vap.runtime.events import (
     AgentRef,
     AgentTextDelta,
@@ -309,28 +309,23 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
     """
     settings, clock = deps.settings, deps.clock
     started = clock()
-    async with deps.session_factory() as db:
-        roster, messages, calls_used = await load_turn_context(db, state)
-    agent = next((a for a in roster if a.id == state.active_agent_id), None) or next(
-        (a for a in roster if a.is_orchestrator), None
-    )
-    if agent is None:
-        yield ErrorEv(code="internal", message="This app has no active agent")
-        return
-    state.active_agent_id = agent.id
-    history = history_messages(messages, state.app.history_window)
     result = TurnResult(inp)
-    # kept in its own task: a barge-in that cancels this generator must not abort the commit midway
+    # kept in its own task: a barge-in that cancels this generator must not lose the caller's line
     opening = asyncio.ensure_future(_open(deps, state, inp))
     try:
-        turn = await asyncio.shield(opening)
+        opened = await asyncio.shield(opening)
     except asyncio.CancelledError:
-        # the row may already be committed: wait for it, then close it as interrupted
+        # wait for the row, then close it as interrupted
         with contextlib.suppress(Exception):
-            turn = await opening
-            result.interrupted = True
-            await asyncio.shield(_persist(deps, turn, result))
+            if opened := await opening:
+                result.interrupted = True
+                await asyncio.shield(_persist(deps, opened.turn, result))
         raise
+    if opened is None:
+        yield ErrorEv(code="internal", message="This app has no active agent")
+        return
+    turn, agent, roster = opened.turn, opened.agent, opened.roster
+    history, calls_used = opened.history, opened.calls_used
     tts: TtsSession | None = None
     completed = False
     try:
@@ -387,10 +382,30 @@ async def _wrap_up(deps: TurnDeps, tts: TtsSession | None, turn, result: TurnRes
         return []
 
 
-async def _open(deps: TurnDeps, state: CallState, inp: TurnInput):  # noqa: ANN202
-    """Open the turn row and store the caller's line in its own session."""
+class _Opened(NamedTuple):
+    turn: AgentRun
+    agent: Agent
+    roster: list[Agent]
+    history: list[BaseMessage]
+    calls_used: int
+
+
+async def _open(deps: TurnDeps, state: CallState, inp: TurnInput) -> _Opened | None:
+    """Read the turn's context, then open its row with the caller's line. None: no agent can answer."""
     async with deps.session_factory() as db:
-        return await open_turn(db, state, inp)
+        roster, messages, calls_used = await load_turn_context(db, state)
+    agent = next((a for a in roster if a.id == state.active_agent_id), None) or next(
+        (a for a in roster if a.is_orchestrator), None
+    )
+    if agent is None:
+        return None
+    state.active_agent_id = agent.id
+    history = history_messages(messages, state.app.history_window)
+    async with deps.session_factory() as db:
+        turn = await open_turn(db, state, inp)
+    if inp.on_open:
+        inp.on_open(turn.id)
+    return _Opened(turn, agent, roster, history, calls_used)
 
 
 async def _persist(deps: TurnDeps, turn, result: TurnResult):  # noqa: ANN001, ANN202
