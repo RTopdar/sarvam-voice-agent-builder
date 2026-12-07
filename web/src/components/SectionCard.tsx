@@ -1,6 +1,8 @@
+// Outlined card that groups one block of a page, with optional actions and a red-edged "danger" variant.
 import { Box, Paper, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
+/** Titled section card. `tone="danger"` adds a red left edge for destructive actions. */
 export function SectionCard({ title, description, actions, tone = "default", children }: {
   title: string; description?: string; actions?: ReactNode; tone?: "default" | "danger"; children?: ReactNode;
 }) {

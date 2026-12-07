@@ -1,3 +1,4 @@
+// Sign-in flow shared by the login and signup pages.
 import { useAppDispatch } from "../../app/hooks";
 import { errorMessage } from "../../lib/apiError";
 import { useLazyMeQuery, useLoginMutation } from "./authApi";

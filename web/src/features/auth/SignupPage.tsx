@@ -1,3 +1,4 @@
+// Registration form. On success it signs the new account in straight away and opens the apps list.
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Alert, Box, Button, Link, TextField } from "@mui/material";
 import { useState } from "react";
@@ -21,6 +22,7 @@ const schema = z
 type Form = z.infer<typeof schema>;
 const FIELDS = ["email", "full_name", "password"];
 
+/** Registration route. Server 409 and 422 errors are attached to the matching fields where possible. */
 export function SignupPage() {
   const navigate = useNavigate();
   const [registerUser] = useRegisterMutation();
@@ -35,6 +37,7 @@ export function SignupPage() {
   const onSubmit = async (v: Form) => {
     setError(null);
     const name = v.full_name.trim();
+    // An empty optional name is left out of the request rather than sent as an empty string.
     const res = await registerUser({ email: v.email, password: v.password, ...(name && { full_name: name }) });
     if (res.error) return setError(applyServerError(res.error, setFieldError, (p) => FIELDS.includes(p), "email"));
     const err = await signIn(v.email, v.password);

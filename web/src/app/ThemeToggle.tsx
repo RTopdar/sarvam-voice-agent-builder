@@ -1,3 +1,4 @@
+// Icon button that cycles the colour scheme (system, light, dark) through MUI's color scheme state.
 import DarkMode from "@mui/icons-material/DarkMode";
 import LightMode from "@mui/icons-material/LightMode";
 import SettingsBrightness from "@mui/icons-material/SettingsBrightness";

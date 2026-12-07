@@ -1,3 +1,4 @@
+// RTK Query endpoints for the reusable instruction and tone templates.
 import { baseApi } from "../../api/baseApi";
 import type { Template, TemplateKind } from "../../types/api";
 
@@ -8,6 +9,7 @@ export interface TemplateInput {
   description?: string;
 }
 
+/** Template endpoints. Every write invalidates the list, so the agent editor's template menus refresh. */
 export const templatesApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     listTemplates: b.query<Template[], void>({ query: () => "/admin/templates", providesTags: ["Template"] }),

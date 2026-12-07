@@ -1,3 +1,4 @@
+// Start and end button, status line, notices and mic meter for the talk page. It only renders the state it is given.
 import Mic from "@mui/icons-material/Mic";
 import CallEnd from "@mui/icons-material/CallEnd";
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
@@ -5,8 +6,10 @@ import type { CallState } from "./callController";
 import { MicMeter, type LevelStore } from "./MicMeter";
 import type { Phase } from "./useCall";
 
+/** Formats seconds as mm:ss for the call timer. */
 export const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
+/** The one-line status under the call button, derived from the call state and, while live, the conversation phase. */
 export function statusText(call: CallState, phase: Phase): string {
   if (call.status === "connecting") return "Connecting…";
   if (call.status === "ending") return "Ending the call…";
@@ -16,6 +19,7 @@ export function statusText(call: CallState, phase: Phase): string {
   return call.status === "idle" && call.endedReason ? "Call ended" : "Ready when you are";
 }
 
+/** Call button, status line, notices and mic meter. Start stays disabled until `canStart` is true. */
 export function CallControls({ call, phase, level, elapsed, maxCallS, canStart, startHint, notice, onStart, onEnd }: {
   call: CallState; phase: Phase; level: LevelStore; elapsed: number; maxCallS: number;
   canStart: boolean; startHint?: string; notice?: string | null; onStart: () => void; onEnd: () => void;

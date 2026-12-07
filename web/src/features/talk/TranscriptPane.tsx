@@ -1,3 +1,4 @@
+// Live transcript: caller and agent bubbles, a polite announcer for screen readers, and auto-scroll that yields to the reader.
 import { Alert, Box, Stack, Typography } from "@mui/material";
 import { memo, useEffect, useRef } from "react";
 import type { Agent } from "../../types/api";
@@ -48,8 +49,10 @@ const Bubble = memo(function Bubble({ item: it, name }: { item: TranscriptItem; 
   );
 });
 
+/** Transcript list. Memoised, so it re-renders only when its props change. */
 export const TranscriptPane = memo(function TranscriptPane({ transcript, agents }: { transcript: TranscriptState; agents: Agent[] }) {
   const box = useRef<HTMLDivElement>(null);
+  // Auto-scroll only while the reader is near the bottom, so scrolling back to older lines is not interrupted.
   const pinned = useRef(true);
   const onScroll = () => {
     const el = box.current;
@@ -62,6 +65,7 @@ export const TranscriptPane = memo(function TranscriptPane({ transcript, agents 
   const name = (id: string) => agents.find((a) => a.id === id)?.name ?? "Agent";
   return (
     <>
+    {/* Screen readers hear only the newest final line here. The log below is aria-live off, so streamed text is not read word by word. */}
     <Box data-testid="announcer" aria-live="polite" sx={HIDDEN}>{lastFinal(transcript)}</Box>
     <Stack ref={box} onScroll={onScroll} role="log" aria-label="Conversation transcript" aria-live="off" spacing={3}
       sx={{ minHeight: 240, maxHeight: 480, overflowY: "auto", p: 3, border: "1px solid var(--vap-border)", borderRadius: "8px" }}>

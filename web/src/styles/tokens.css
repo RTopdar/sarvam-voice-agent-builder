@@ -1,3 +1,4 @@
+/* Design tokens shared by the MUI theme and plain CSS: colours, motion timings and the focus ring. Dark values override under MUI's colour-scheme attribute. */
 :root {
   --vap-radius: 8px;
   --vap-ease: cubic-bezier(0.2, 0, 0, 1);

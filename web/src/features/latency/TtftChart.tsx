@@ -1,3 +1,4 @@
+// TTFT-per-day chart for one model: p50 and p95 lines, the response-gap budget as a reference line, and a table view.
 import { Alert, Box, Button, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from "@mui/material";
 import { ChartsReferenceLine } from "@mui/x-charts/ChartsReferenceLine";
 import { LineChart } from "@mui/x-charts/LineChart";
@@ -7,6 +8,7 @@ import { useChartColors } from "../../lib/chartColors";
 import { RESPONSE_GAP_BUDGET_MS, MONO_FONT } from "../../lib/constants";
 import { useLatencySeriesQuery } from "./latencyApi";
 
+/** Daily TTFT p50 and p95 for one model. Renders nothing until a model is chosen. */
 export function TtftChart({ modelId, days, budgetMs = RESPONSE_GAP_BUDGET_MS }: { modelId: string; days: number; budgetMs?: number }) {
   const series = useLatencySeriesQuery({ model_id: modelId, days }, { skip: !modelId });
   const colors = useChartColors();

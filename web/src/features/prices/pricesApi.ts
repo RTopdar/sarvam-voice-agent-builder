@@ -1,6 +1,8 @@
+// RTK Query endpoints for prices. Creating or editing a price also refreshes the model catalog, since it shows prices.
 import { baseApi } from "../../api/baseApi";
 import type { Price, PriceCreate, PriceUpdate } from "../../types/api";
 
+/** Price endpoints. Writes invalidate Price and Model, because model lists show prices. */
 export const pricesApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     listPrices: b.query<Price[], void>({ query: () => "/admin/prices", providesTags: ["Price"] }),

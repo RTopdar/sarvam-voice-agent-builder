@@ -1,3 +1,4 @@
+// MUI theme for the admin UI: light and dark palettes, typography, and component defaults that use the --vap-* CSS variables from tokens.css.
 import { createTheme, type Components, type Theme } from "@mui/material/styles";
 
 const FONT = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
@@ -11,6 +12,7 @@ const components: Components<Theme> = {
   MuiCssBaseline: {
     styleOverrides: {
       body: { fontFeatureSettings: '"cv11","ss03"', WebkitFontSmoothing: "antialiased", textRendering: "optimizeLegibility" },
+      // Users who ask for reduced motion get transitions and animations cut to effectively zero.
       "@media (prefers-reduced-motion: reduce)": {
         "*,*::before,*::after": { animationDuration: "0.01ms !important", animationIterationCount: "1 !important", transitionDuration: "0.01ms !important", scrollBehavior: "auto !important" },
       },
@@ -134,7 +136,9 @@ const components: Components<Theme> = {
   MuiLink: { defaultProps: { underline: "hover" }, styleOverrides: { root: ({ theme }) => ({ color: pal(theme).primary.main, fontWeight: 500 }) } },
 };
 
+/** The MUI theme used by main.tsx: colour schemes, typography, spacing and the component overrides above. */
 export const theme = createTheme({
+  // Matches the data-mui-color-scheme attribute that tokens.css uses for its dark values.
   cssVariables: { colorSchemeSelector: '[data-mui-color-scheme="%s"]' },
   spacing: 4,
   shape: { borderRadius: 8 },

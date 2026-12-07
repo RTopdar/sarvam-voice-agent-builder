@@ -1,3 +1,4 @@
+// Audio playback for the agent's voice: gapless PCM16 scheduling and an immediate stop for barge-in.
 const LEAD_S = 0.03; // scheduling margin so the first chunk is not already late
 
 /** Plays server linear16 mono PCM gaplessly by scheduling each chunk at the end of the previous one. */

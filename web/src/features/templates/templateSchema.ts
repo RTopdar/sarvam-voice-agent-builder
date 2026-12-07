@@ -1,3 +1,4 @@
+// Validation for the template form. The field limits are the same as the backend schema.
 import { z } from "zod";
 
 // Limits mirror src/vap/schemas/template.py
@@ -8,4 +9,5 @@ export const templateSchema = z.object({
   description: z.string(),
 });
 export type TemplateForm = z.infer<typeof templateSchema>;
+/** Field names the server can report errors on, used to route 422 responses onto the form. */
 export const TEMPLATE_FIELD_PATHS = new Set(["name", "kind", "body", "description"]);

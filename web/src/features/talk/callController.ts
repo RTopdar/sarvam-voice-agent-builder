@@ -1,8 +1,10 @@
+// State machine for one voice call: start the mic, connect the socket, go live, end, and decide which failures are retried.
 import { startCapture as realStartCapture, type Capture } from "./audio/capture";
 import { PcmPlayer } from "./audio/player";
 import type { ServerEvent } from "./callEvents";
 import { CallSocket, callUrl } from "./callSocket";
 
+/** What the talk page shows. `error` ends the call; `idle` may carry the reason the last call ended. */
 export type CallState =
   | { status: "idle"; endedReason?: string }
   | { status: "connecting"; attempt: number }
@@ -10,6 +12,7 @@ export type CallState =
   | { status: "ending" }
   | { status: "error"; message: string };
 
+/** Inputs for one call: the app, an optional socket URL override, token accessors, and state and event callbacks. */
 export interface CallOptions {
   appId: string;
   url?: string;
@@ -19,11 +22,13 @@ export interface CallOptions {
   onEvent: (ev: ServerEvent) => void;
 }
 interface Player { enqueue(pcm: ArrayBuffer): void; stop(): void; readonly playing: boolean }
+/** Browser APIs the controller uses. `realDeps` is the browser implementation. */
 export interface CallDeps {
   startCapture: (onFrame: (pcm: ArrayBuffer) => void) => Promise<Capture>;
   makePlayer: (ctx: AudioContext, rate: number) => Player;
   supported: () => boolean;
 }
+/** Browser implementation of CallDeps. `supported` checks every API the call path needs. */
 export const realDeps: CallDeps = {
   startCapture: realStartCapture,
   makePlayer: (ctx, rate) => new PcmPlayer(ctx, rate),
@@ -48,6 +53,7 @@ const CLOSE_MESSAGES: Record<number, string> = {
 const NETWORK_CLOSES = new Set([1001, 1006, 1015]);
 const NORMAL_ENDS: Record<number, string> = { 1000: "Call ended.", 4000: "Call reached its maximum length.", 4001: "Call ended after silence." };
 
+/** User-facing text for a failed microphone request, chosen by the DOMException name. */
 export function micErrorMessage(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
@@ -127,6 +133,7 @@ export class CallController {
       this.player = this.deps.makePlayer(this.capture.ctx, ev.output_sample_rate);
       this.o.onState({ status: "live", conversationId: ev.conversation_id });
     } else if (ev.type === "audio.stop" && ev.reason === "barge_in") {
+      // The caller interrupted: stop playback now instead of letting queued agent audio finish.
       this.player?.stop();
     } else if (ev.type === "error" && ev.code === "auth_failed") {
       this.fail(SIGN_IN);
@@ -142,6 +149,7 @@ export class CallController {
       if (normal || this.ending) return this.finish({ status: "idle", endedReason: normal });
       return this.fail(CLOSE_MESSAGES[code] ?? "The connection dropped and the call ended. Check your network and start a new call.");
     }
+    // An expired token gets one refresh and one reconnect. A second 4401 falls through to the sign-in message.
     if (code === 4401 && !this.authRetried) {
       this.authRetried = true;
       void this.o.refresh().then((t) => (this.ending || this.failed ? undefined : t ? this.connect() : this.fail(SIGN_IN)));
@@ -151,6 +159,7 @@ export class CallController {
     if (known) return this.fail(known);
     if (!NETWORK_CLOSES.has(code)) return this.fail("The call could not start. Wait a moment, then start a new call.");
     if (this.attempt >= MAX_CONNECT_ATTEMPTS) return this.fail("Could not reach the voice server. Check your network and retry.");
+    // Exponential backoff between network retries: 500 ms, then 1 s, then 2 s, within MAX_CONNECT_ATTEMPTS.
     this.timer = setTimeout(() => this.connect(), BACKOFF_BASE_MS * 2 ** (this.attempt - 1));
   }
 

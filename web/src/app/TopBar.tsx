@@ -1,3 +1,4 @@
+// Sticky top bar: breadcrumbs derived from the current route, plus a menu button on small screens that opens the drawer.
 import MenuIcon from "@mui/icons-material/Menu";
 import { AppBar, Breadcrumbs, IconButton, Link, Toolbar, Typography } from "@mui/material";
 import { Link as RouterLink, useMatches } from "react-router";
@@ -24,6 +25,7 @@ function useCrumbs(pathname: string, params: Record<string, string | undefined>)
   return crumbs;
 }
 
+/** Sticky header with breadcrumbs. `onMenu` is passed only on small screens, where it shows the drawer's menu button. */
 export function TopBar({ onMenu, pathname }: { onMenu?: () => void; pathname: string }) {
   const matches = useMatches();
   const crumbs = useCrumbs(pathname, (matches.at(-1)?.params ?? {}) as Record<string, string | undefined>);

@@ -1,7 +1,10 @@
+// Pure reducer that turns call events into the transcript shown on the talk page. It has no React or audio dependencies.
 import type { TurnLatency, UsageItem } from "../../types/api";
 import type { ServerEvent } from "./callEvents";
 
+/** The numbers attached to a finished turn: cost, latency timings and per-stage usage. */
 export interface TurnSummary { cost_inr: string | null; latency: TurnLatency; usage: UsageItem[] }
+/** One transcript row: a caller utterance, an agent reply (with its summary once the turn is done), or a handoff. */
 export type TranscriptItem =
   | { kind: "caller"; text: string; language: string | null }
   | { kind: "agent"; turnId: string; agentId: string; text: string; interrupted: boolean; done?: TurnSummary }
@@ -9,11 +12,13 @@ export type TranscriptItem =
 /** `latest` holds the newest value of each timing; its identity only changes on turn.done, so LatencyStrip stays memoised. */
 export interface TranscriptState { items: TranscriptItem[]; partial: string | null; latest: TurnLatency }
 
+/** Starting transcript for each call. */
 export const emptyTranscript: TranscriptState = { items: [], partial: null, latest: {} };
 
 const mapAgent = (items: TranscriptItem[], turnId: string, f: (a: Extract<TranscriptItem, { kind: "agent" }>) => TranscriptItem) =>
   items.map((it) => (it.kind === "agent" && it.turnId === turnId ? f(it) : it));
 
+/** Applies one server event to the transcript. Events that do not affect the transcript return the same object. */
 export function transcriptReducer(state: TranscriptState, ev: ServerEvent): TranscriptState {
   switch (ev.type) {
     case "transcript.partial":

@@ -1,3 +1,4 @@
+// Latency dashboard: summary tiles, filters, the response-gap breakdown, the stats table, a TTFT chart, and the probe dialog.
 import Speed from "@mui/icons-material/Speed";
 import { Alert, Box, Button, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { useState } from "react";
@@ -41,6 +42,7 @@ function Summary({ rows, gapRows, loading }: { rows: LatencyStats[]; gapRows: La
   );
 }
 
+/** Route element for the latency dashboard. Filters narrow the table and chart; the response-gap tiles always query stage e2e. */
 export default function LatencyPage() {
   const [source, setSource] = useState("");
   const [stage, setStage] = useState("");

@@ -1,3 +1,4 @@
+// One row of the prices table with inline editing. An untouched value is not re-sent, so display rounding cannot change a stored price.
 import Check from "@mui/icons-material/Check";
 import Close from "@mui/icons-material/Close";
 import EditOutlined from "@mui/icons-material/EditOutlined";
@@ -8,6 +9,7 @@ import { UNIT_INFO, formatInr, perUnitIssue, toHuman, toPerUnit } from "../../li
 import type { Price, PriceUpdate } from "../../types/api";
 import { useUpdatePriceMutation } from "./pricesApi";
 
+/** One price row. Saving always sends the end date and source note, and sends the price only when it was edited. */
 export function PriceRow({ price }: { price: Price }) {
   const [update, state] = useUpdatePriceMutation();
   const [editing, setEditing] = useState(false);

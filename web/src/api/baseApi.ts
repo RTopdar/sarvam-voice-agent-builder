@@ -1,3 +1,4 @@
+// Shared RTK Query API: attaches the access token, retries only safe reads, and refreshes tokens once for parallel 401s and other tabs.
 import { createApi, fetchBaseQuery, retry, type BaseQueryApi, type BaseQueryFn, type FetchArgs, type FetchBaseQueryError } from "@reduxjs/toolkit/query/react";
 import { authReplaced, loadAuth, loggedOut, tokensReceived, type AuthState, type TokenPair } from "../features/auth/authSlice";
 
@@ -24,6 +25,7 @@ const retryingFetch: typeof fetchQuery = retry(
 const rawBaseQuery: typeof fetchQuery = (args, api, extra) =>
   (typeof args === "string" || (args.method ?? "GET").toUpperCase() === "GET" ? retryingFetch : fetchQuery)(args, api, extra);
 
+// Auth calls never trigger a refresh: their 401 goes straight back to the caller.
 const AUTH_PATHS = ["/auth/login", "/auth/refresh", "/auth/logout"];
 const pathOf = (a: string | FetchArgs) => (typeof a === "string" ? a : a.url);
 
@@ -69,6 +71,7 @@ function singleFlightRefresh(api: Api, extra: object): Promise<RefreshOutcome> {
   return refreshing;
 }
 
+/** Base query used by every endpoint: on a 401 it refreshes the token once, then retries the request. */
 export const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,

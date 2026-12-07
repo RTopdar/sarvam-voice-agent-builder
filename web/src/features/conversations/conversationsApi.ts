@@ -1,3 +1,4 @@
+// RTK Query endpoints and response types for the conversation list and the conversation detail.
 import { baseApi } from "../../api/baseApi";
 import type { TurnLatency, UsageItem } from "../../types/api";
 
@@ -17,6 +18,7 @@ export interface ConversationDetail {
 }
 export interface ConversationFilters { app_id: string; limit: number; offset: number }
 
+/** Conversation list and detail endpoints. Both use the Conversation tag. */
 export const conversationsApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     listConversations: b.query<ConversationSummary[], ConversationFilters>({

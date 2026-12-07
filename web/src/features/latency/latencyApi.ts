@@ -1,3 +1,4 @@
+// RTK Query endpoints for latency stats, per-model daily series, and the probe run that measures models directly.
 import { baseApi } from "../../api/baseApi";
 import type { LatencyPoint, LatencyStats } from "../../types/api";
 
@@ -11,6 +12,7 @@ export interface ProbeRequest {
   runs: number;
 }
 
+/** Latency endpoints. A probe run invalidates the Latency tag, so the dashboards refetch. */
 export const latencyApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     listLatency: b.query<LatencyStats[], LatencyFilters>({

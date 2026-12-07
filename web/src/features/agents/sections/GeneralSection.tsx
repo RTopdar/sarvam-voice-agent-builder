@@ -1,8 +1,10 @@
+// First section of the agent form: name, slug, description, and the orchestrator checkbox (new agents only).
 import { Checkbox, FormControlLabel, Stack } from "@mui/material";
 import { Controller, type Control } from "react-hook-form";
 import { TextInput } from "../../../lib/fields";
 import type { AgentForm } from "../agentSchema";
 
+/** Name, slug, description and the orchestrator checkbox, which is shown only for new agents. */
 export function GeneralSection({ control, isNew }: { control: Control<AgentForm>; isNew: boolean }) {
   return (
     <Stack spacing={4}>

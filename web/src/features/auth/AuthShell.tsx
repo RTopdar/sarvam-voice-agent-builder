@@ -1,3 +1,4 @@
+// Two-column layout shared by the sign-in and sign-up pages. The right-hand brand panel is decorative and hidden on small screens.
 import GraphicEq from "@mui/icons-material/GraphicEq";
 import { Box, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
@@ -16,6 +17,7 @@ function Waveform() {
   );
 }
 
+/** Layout for the sign-in and sign-up pages: a form column with the title, plus a decorative brand panel on wide screens. */
 export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Box sx={{ display: "flex", minHeight: "100vh" }}>

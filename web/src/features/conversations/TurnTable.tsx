@@ -1,3 +1,4 @@
+// Per-turn timing and cost table on the conversation detail page. Interrupted turns are flagged because they record no timing.
 import { DataTable, type Column } from "../../components/DataTable";
 import { StatusChip } from "../../components/StatusChip";
 import { formatMs, inr } from "../../lib/format";
@@ -17,6 +18,7 @@ const cols: Column<TurnRead>[] = [
   { key: "cost", header: "Cost per step", render: stageCosts },
 ];
 
+/** Per-turn table for one call. The cost column lists each stage's cost when usage rows exist. */
 export const TurnTable = ({ turns }: { turns: TurnRead[] }) => (
   <DataTable label="Turns" dense columns={cols} rows={turns} getRowId={(t) => t.id} />
 );

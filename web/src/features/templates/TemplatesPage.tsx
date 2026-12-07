@@ -1,3 +1,4 @@
+// Template list with a kind filter, plus create and edit dialogs and a confirm-before-delete step.
 import { zodResolver } from "@hookform/resolvers/zod";
 import DeleteOutline from "@mui/icons-material/DeleteOutline";
 import Description from "@mui/icons-material/Description";
@@ -58,6 +59,7 @@ function TemplateDialog({ template, onClose }: { template?: Template; onClose: (
   );
 }
 
+/** Route element for the template list, with create, edit and delete dialogs. */
 export default function TemplatesPage() {
   const templates = useListTemplatesQuery();
   const [remove, removal] = useDeleteTemplateMutation();

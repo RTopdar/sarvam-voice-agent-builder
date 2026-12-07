@@ -1,6 +1,8 @@
+// Status chip used across the admin UI. Its tone maps onto the theme palette.
 import { Box, Chip } from "@mui/material";
 import type { ReactNode } from "react";
 
+/** Visual intent. Each tone maps to one MUI chip colour; `neutral` uses the default grey. */
 export type Tone = "success" | "warning" | "error" | "info" | "neutral" | "accent";
 const COLOR = { success: "success", warning: "warning", error: "error", info: "info", accent: "primary", neutral: "default" } as const;
 

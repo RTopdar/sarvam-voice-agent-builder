@@ -1,3 +1,4 @@
+// Auth state (tokens and current user), its localStorage persistence, and the actions that set or clear it.
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export interface User {
@@ -24,6 +25,7 @@ export interface AuthState {
 // behind the BPO network; httpOnly cookies are the upgrade path.
 export const STORAGE_KEY = "vap.auth";
 
+/** The stored session, or an empty one when storage is missing or unreadable. */
 export function loadAuth(): AuthState {
   const empty: AuthState = { accessToken: null, refreshToken: null, user: null };
   try {
@@ -57,5 +59,7 @@ export const { tokensReceived, userLoaded, authReplaced, loggedOut } = slice.act
 export const authReducer = slice.reducer;
 
 type Root = { auth: AuthState };
+/** True while an access token is held. The route guards use it to choose between login and the app. */
 export const selectIsAuthenticated = (s: Root) => s.auth.accessToken !== null;
+/** True when the signed-in user is a superuser. This gates the admin area. */
 export const selectIsAdmin = (s: Root) => s.auth.user?.is_superuser === true;

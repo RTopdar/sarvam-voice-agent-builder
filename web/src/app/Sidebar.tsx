@@ -1,3 +1,4 @@
+// Navigation sidebar: grouped page links, the search trigger, the user menu and a collapsible rail whose state is kept in localStorage.
 import Apps from "@mui/icons-material/Apps";
 import Description from "@mui/icons-material/Description";
 import Forum from "@mui/icons-material/Forum";
@@ -15,7 +16,9 @@ import { logout } from "../features/auth/authApi";
 import { useAppDispatch, useAppSelector } from "./hooks";
 import { ThemeToggle } from "./ThemeToggle";
 
+// macOS shows the Command glyph for the palette shortcut; other platforms show Ctrl.
 const SHORTCUT = /Mac/i.test(navigator.platform) ? "⌘ K" : "Ctrl K";
+/** localStorage key that remembers whether the sidebar is collapsed. */
 export const SIDEBAR_KEY = "vap.sidebar";
 const GROUPS: { label: string; items: { to: string; label: string; icon: ReactNode }[] }[] = [
   { label: "Build", items: [
@@ -32,6 +35,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: ReactNo
   ] },
 ];
 
+/** Whether the sidebar is collapsed, persisted under SIDEBAR_KEY, and a function that flips it. */
 export function useSidebarCollapsed() {
   const [collapsed, set] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "collapsed");
   const toggle = () => set((c) => {
@@ -60,6 +64,7 @@ function UserRow({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+/** Sidebar body, shared by the desktop rail and the mobile drawer. `collapsed` hides the labels; `onNavigate` and `onSearch` let the drawer close itself. */
 export function SidebarContent({ collapsed, onToggle, onSearch, onNavigate }: {
   collapsed: boolean; onToggle?: () => void; onSearch?: () => void; onNavigate?: () => void;
 }) {
@@ -113,6 +118,7 @@ export function SidebarContent({ collapsed, onToggle, onSearch, onNavigate }: {
   );
 }
 
+/** Desktop sidebar: a sticky column that is 240 px wide, or a 56 px icon rail when collapsed. */
 export function Sidebar({ collapsed, onToggle, onSearch }: { collapsed: boolean; onToggle: () => void; onSearch?: () => void }) {
   return (
     <Box component="aside" sx={{ position: "sticky", top: 0, height: "100vh", flexShrink: 0, width: collapsed ? 56 : 240, overflow: "hidden",

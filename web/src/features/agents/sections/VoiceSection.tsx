@@ -1,3 +1,4 @@
+// Language and voice sections of the agent form: languages, voice model, speaker, and pace, pitch and loudness.
 import { Autocomplete, Chip, MenuItem, Stack, TextField } from "@mui/material";
 import { Controller, useWatch, type Control } from "react-hook-form";
 import { LANGUAGES, LANGUAGE_CODES } from "../../../lib/languages";
@@ -5,6 +6,7 @@ import { NumberInput } from "../../../lib/fields";
 import { useListVoicesQuery } from "../voicesApi";
 import type { AgentForm } from "../agentSchema";
 
+/** Language multi-select. Changing it can change which speakers are offered. */
 export function LanguageSection({ control }: { control: Control<AgentForm> }) {
   return (
     <Controller control={control} name="languages" render={({ field, fieldState }) => (
@@ -33,6 +35,7 @@ function SpeakerField({ control }: { control: Control<AgentForm> }) {
   return (
     <Controller control={control} name="voice.speaker" render={({ field, fieldState }) => {
       const missing = field.value && !voices.isLoading && !voices.isError && !fits.some((v) => v.speaker === field.value);
+      // Keeps a saved speaker selectable even when it no longer fits the current language and model.
       const current = field.value && !fits.some((v) => v.speaker === field.value) ? [field.value] : [];
       const options = [...fits.map((v) => v.speaker), ...current];
       return (
@@ -48,6 +51,7 @@ function SpeakerField({ control }: { control: Control<AgentForm> }) {
   );
 }
 
+/** Voice model, speaker and tuning fields. Pitch and loudness appear only for bulbul:v4-flash. */
 export function VoiceSection({ control, onModelChange }: { control: Control<AgentForm>; onModelChange: (m: string) => void }) {
   const model = useWatch({ control, name: "voice.model" });
   const v4 = model === "bulbul:v4-flash";

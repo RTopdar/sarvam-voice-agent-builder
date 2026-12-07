@@ -1,7 +1,9 @@
+// Redux store: the auth slice plus the RTK Query cache, with auth persisted to localStorage and kept in sync across tabs.
 import { configureStore, createListenerMiddleware } from "@reduxjs/toolkit";
 import { baseApi, bindRefreshHost } from "../api/baseApi";
 import { authReducer, authReplaced, loadAuth, loggedOut, STORAGE_KEY } from "../features/auth/authSlice";
 
+/** Builds a store with the auth slice and the API cache. `store` below is the app-wide instance. */
 export function makeStore() {
   const listener = createListenerMiddleware();
   const store = configureStore({
@@ -12,6 +14,7 @@ export function makeStore() {
   listener.startListening({ actionCreator: loggedOut, effect: (_a, api) => {
       api.dispatch(baseApi.util.resetApiState());
     } });
+  // Persist the session only while it exists, so a logout clears the stored tokens.
   let prev = store.getState().auth;
   store.subscribe(() => {
     const { auth } = store.getState();
@@ -32,8 +35,11 @@ export function listenForTabSync(target: Pick<ReturnType<typeof makeStore>, "dis
   });
 }
 
+/** The app-wide store. Token binding and cross-tab sync are attached to it right after creation. */
 export const store = makeStore();
 bindRefreshHost(store);
 listenForTabSync(store);
+/** State shape, inferred from the store. Typed selectors use it. */
 export type RootState = ReturnType<typeof store.getState>;
+/** Dispatch type that also accepts thunks. Typed dispatch hooks use it. */
 export type AppDispatch = typeof store.dispatch;

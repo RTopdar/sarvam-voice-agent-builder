@@ -1,6 +1,8 @@
+// RTK Query endpoints for agents, including creating, updating, deactivating and switching the orchestrator.
 import { baseApi } from "../../api/baseApi";
 import type { Agent, AgentCreate, AgentUpdate } from "../../types/api";
 
+/** Agent endpoints. Mutations also invalidate the App tag, because agent counts and readiness show on app pages. */
 export const agentsApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     listAgents: b.query<Agent[], string>({ query: (appId) => `/admin/apps/${appId}/agents`, providesTags: ["Agent"] }),

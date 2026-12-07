@@ -1,6 +1,8 @@
+// App dropdown on the talk page, plus a line naming the agent that answers first or is speaking now. Apps without an orchestrator cannot be picked.
 import { Stack, TextField, Typography } from "@mui/material";
 import type { Agent, App } from "../../types/api";
 
+/** App dropdown. Apps without an orchestrator are listed but disabled. */
 export function AppPicker({ apps, appId, disabled, agents, speakingId, onPick }: {
   apps: App[]; appId: string; disabled: boolean; agents: Agent[]; speakingId?: string; onPick: (id: string) => void;
 }) {

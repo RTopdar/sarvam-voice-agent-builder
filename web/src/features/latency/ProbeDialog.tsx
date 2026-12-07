@@ -1,3 +1,4 @@
+// Dialog that runs latency probes against up to five chosen models and shows the measured results.
 import {
   Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormGroup, LinearProgress, Stack, TextField, Typography,
 } from "@mui/material";
@@ -7,9 +8,11 @@ import { useListModelsQuery } from "../models/modelsApi";
 import { useRunProbesMutation } from "./latencyApi";
 import { LatencyTable } from "./LatencyTable";
 
+/** Most models one probe run can measure, matching the selection limit in the dialog. */
 export const MAX_PROBE_MODELS = 5;
 const MAX_RUNS = 10;
 
+/** Dialog that runs probes on chosen models and shows the results. A probe keeps running if the dialog is closed. */
 export function ProbeDialog({ onClose }: { onClose: () => void }) {
   const models = useListModelsQuery();
   // Fixed cache key: the pending/result state survives closing and reopening the dialog.

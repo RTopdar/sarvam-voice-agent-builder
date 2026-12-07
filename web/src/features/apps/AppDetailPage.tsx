@@ -1,3 +1,4 @@
+// App detail page: the app's agents table, its status, and the settings form.
 import { zodResolver } from "@hookform/resolvers/zod";
 import GraphicEq from "@mui/icons-material/GraphicEq";
 import Star from "@mui/icons-material/Star";
@@ -58,6 +59,7 @@ function AppForm({ app }: { app: App }) {
 }
 
 
+/** Route element for one app: its agents table, with the orchestrator listed first, and its settings form. */
 export default function AppDetailPage() {
   const { appId = "" } = useParams();
   const app = useGetAppQuery(appId);

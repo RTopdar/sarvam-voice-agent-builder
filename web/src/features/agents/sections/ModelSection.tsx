@@ -1,3 +1,4 @@
+// Model section of the agent form: the model picker and sampling parameters. The reasoning-effort field appears only for models that report reasoning.
 import { MenuItem, Stack, TextField } from "@mui/material";
 import { Controller, useWatch, type Control } from "react-hook-form";
 import { NumberInput } from "../../../lib/fields";
@@ -5,6 +6,7 @@ import { ModelPicker } from "../../models/ModelPicker";
 import { useListModelsQuery } from "../../models/modelsApi";
 import type { AgentForm } from "../agentSchema";
 
+/** Model picker and sampling parameters. `setModel` is supplied by the parent, which also resets dependent fields. */
 export function ModelSection({ control, setModel }: { control: Control<AgentForm>; setModel: (id: string) => void }) {
   const modelName = useWatch({ control, name: "model_name" });
   const reasoning = useListModelsQuery().data?.find((m) => m.id === modelName)?.reasoning;

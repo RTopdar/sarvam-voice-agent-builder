@@ -1,3 +1,4 @@
+// Latency value shown as a colour-coded chip against the response-gap budget.
 import { RESPONSE_GAP_BUDGET_MS } from "../lib/constants";
 import { StatusChip } from "./StatusChip";
 

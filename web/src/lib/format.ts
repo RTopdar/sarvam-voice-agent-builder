@@ -1,6 +1,8 @@
+// Money, price-unit and duration formatting. Prices are kept as decimal strings and converted with BigInt, never through floats.
 import type { PriceUnit } from "../types/api";
 
 /** Human unit per stored per-unit price: tokens -> per 1M, STT seconds -> per minute, TTS chars -> per 1,000. */
+/** Display label per price unit. `factor` multiplies a stored per-unit price into that label's unit (e.g. per 1M tokens, per minute). */
 export const UNIT_INFO: Record<PriceUnit, { factor: bigint; label: string }> = {
   token_in: { factor: 1_000_000n, label: "₹ / 1M tokens" },
   token_cached: { factor: 1_000_000n, label: "₹ / 1M tokens" },
@@ -12,6 +14,7 @@ export const MAX_PER_UNIT = 1000; // mirrors InrPerUnit le=1000 in src/vap/schem
 export const PER_UNIT_SCALE = 8; // inr_per_unit is Numeric(18, 8)
 
 const DECIMAL_RE = /^\d+(\.\d+)?$/; // user input only
+/** True for a plain non-negative decimal. Signs, exponents and thousands separators are rejected. */
 export const isDecimal = (s: string) => DECIMAL_RE.test(s.trim());
 
 const pow10 = (k: number) => 10n ** BigInt(k);
@@ -46,6 +49,7 @@ export function toPerUnit(human: string, unit: PriceUnit): string {
 }
 
 /** Why a human-unit input cannot be stored faithfully (or at all), else null. */
+/** Why a human-unit value cannot be stored faithfully, or null when it can. */
 export function perUnitIssue(human: string, unit: PriceUnit): string | null {
   if (!isDecimal(human)) return "Enter a non-negative number";
   const per = toPerUnit(human, unit);
@@ -72,6 +76,9 @@ export function perMillion(perToken: string | undefined): string {
 }
 
 /** Rupees for a ledger amount; null means some usage row has no price, so we say so instead of showing 0. */
+/** Formats a ledger amount in rupees to four decimals. A null amount means a usage row had no price. */
 export const inr = (v: string | null) => (v === null ? "price unknown" : `₹${Number(v).toFixed(4)}`);
+/** Milliseconds rounded to a whole number, or `empty` text when there is no value. */
 export const formatMs = (v: number | null | undefined, empty = "-") => (v == null ? empty : `${Math.round(v)} ms`);
+/** Milliseconds shown as seconds with one decimal place. */
 export const seconds = (v: number | null) => (v === null ? "-" : `${(v / 1000).toFixed(1)} s`);

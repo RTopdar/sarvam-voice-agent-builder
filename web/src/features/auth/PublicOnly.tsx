@@ -1,3 +1,4 @@
+// Route guard for the login and signup pages: signed-in users are sent to the apps list.
 import { Navigate, Outlet } from "react-router";
 import { useAppSelector } from "../../app/hooks";
 import { selectIsAuthenticated } from "./authSlice";

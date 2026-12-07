@@ -1,5 +1,7 @@
+// Sticky footer shown while a form has unsaved edits. Its Save button is type="submit", so it submits the enclosing form.
 import { Button, Paper, Typography } from "@mui/material";
 
+/** Sticky unsaved-changes bar. It renders nothing unless `dirty` is true. */
 export function SaveBar({ dirty, saving, onDiscard }: { dirty: boolean; saving: boolean; onDiscard: () => void }) {
   if (!dirty) return null;
   return (

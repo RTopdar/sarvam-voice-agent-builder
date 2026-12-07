@@ -1,7 +1,9 @@
+// Metric tile: label, large value with optional unit, an "Over budget" marker for the error tone, and a footnote.
 import { Box, Paper, Skeleton, Typography } from "@mui/material";
 import ErrorOutline from "@mui/icons-material/ErrorOutline";
 import { StatusChip } from "./StatusChip";
 
+/** Metric tile. `data-*` props are forwarded to the root element (LatencyPage uses `data-over-budget`). */
 export function StatCard({ label, value, unit, footnote, tone = "default", loading, ...rest }: {
   label: string; value: string; unit?: string; footnote?: string; tone?: "default" | "error" | "warning"; loading?: boolean;
 } & Record<`data-${string}`, string | undefined>) {

@@ -1,3 +1,4 @@
+// Mic-to-server audio conversion: the browser captures at the device's own sample rate, the server expects 16 kHz PCM16 in fixed-size frames.
 export const TARGET_RATE = 16000;
 export const FRAME_SAMPLES = 512; // 32 ms at 16 kHz, the VAD window the server expects
 
@@ -13,6 +14,7 @@ export function createDownsampler(inRate: number): (block: Float32Array) => Int1
     buf.set(rest);
     buf.set(block, rest.length);
     const out: number[] = [];
+    // The 1e-9 tolerance absorbs floating-point drift in the fractional position, so a window that ends exactly on a sample boundary is still emitted.
     while (pos + ratio <= buf.length + 1e-9) {
       const from = Math.floor(pos + 1e-9);
       const to = Math.max(from + 1, Math.min(buf.length, Math.floor(pos + ratio + 1e-9)));
@@ -28,6 +30,7 @@ export function createDownsampler(inRate: number): (block: Float32Array) => Int1
   };
 }
 
+/** One-shot downsample with fresh state. For a stream of blocks, use createDownsampler so state carries across them. */
 export const downsampleTo16k = (input: Float32Array, inRate: number): Int16Array => createDownsampler(inRate)(input);
 
 /** Downsamples a stream of blocks and emits each full PCM16 frame of FRAME_SAMPLES. */

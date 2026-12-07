@@ -1,3 +1,4 @@
+// react-hook-form adapters for MUI text fields: a text input and a number input whose empty value is stored as null.
 import { TextField, type TextFieldProps } from "@mui/material";
 import { useController, type Control, type FieldValues, type Path } from "react-hook-form";
 

@@ -1,7 +1,9 @@
+// Auth endpoints (login, register, revoke, current user) and the logout action that ties them to local state.
 import { baseApi } from "../../api/baseApi";
 import type { AppDispatch, RootState } from "../../app/store";
 import { loggedOut, type TokenPair, type User } from "./authSlice";
 
+/** Auth endpoints: login, register, revoke a refresh token, and load the current user. */
 export const authApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     login: b.mutation<TokenPair, { email: string; password: string }>({

@@ -1,6 +1,8 @@
+// RTK Query endpoints for apps: list, read, create and update.
 import { baseApi } from "../../api/baseApi";
 import type { App, AppCreate, AppUpdate } from "../../types/api";
 
+/** App endpoints. Create and update invalidate the App tag, so the list and detail views refetch. */
 export const appsApi = baseApi.injectEndpoints({
   endpoints: (b) => ({
     listApps: b.query<App[], void>({ query: () => "/admin/apps", providesTags: ["App"] }),

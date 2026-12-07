@@ -1,3 +1,4 @@
+// Talk page: pick a ready app, start a voice call, and watch the live transcript and latency numbers.
 import GraphicEq from "@mui/icons-material/GraphicEq";
 import { Alert, Box, Button, Skeleton, Stack, Typography } from "@mui/material";
 import { Link as RouterLink, useNavigate, useParams } from "react-router";
@@ -15,6 +16,7 @@ import { useCall } from "./useCall";
 
 const STEPS = ["1 Pick an app", "2 Allow the microphone", "3 Press Start and speak"];
 
+/** Route element for the talk page. It works with or without an app id in the URL. */
 export default function TalkPage() {
   const { appId = "" } = useParams();
   const navigate = useNavigate();

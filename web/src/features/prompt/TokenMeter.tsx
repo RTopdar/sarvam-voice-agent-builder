@@ -1,3 +1,4 @@
+// Live prompt-size panel: total tokens and a per-layer breakdown, refreshed as the instructions and tone change.
 import { Alert, Box, Paper, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -12,6 +13,7 @@ interface Props {
   tone: string;
 }
 
+/** Prompt-size panel. Input is debounced by 400 ms, and only the newest preview is shown. */
 export function TokenMeter({ appId, instructions, tone }: Props) {
   const dInstructions = useDebouncedValue(instructions, 400);
   const dTone = useDebouncedValue(tone, 400);

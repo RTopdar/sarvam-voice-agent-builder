@@ -1,3 +1,4 @@
+// Per-step latency breakdown from live calls. It renders nothing until live samples exist.
 import ErrorOutline from "@mui/icons-material/ErrorOutline";
 import { Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { StatusChip } from "../../components/StatusChip";

@@ -1,3 +1,4 @@
+// Turns RTK Query and form errors into messages a user can read, and maps server validation errors onto form fields.
 import type { FieldPath, FieldValues, UseFormSetError } from "react-hook-form";
 
 type Detail = string | { loc?: (string | number)[]; msg?: string }[] | undefined;
@@ -7,6 +8,7 @@ const parse = (e: unknown) => {
   return { status: x?.status, detail: x?.data?.detail, envelope: x?.data?.error };
 };
 
+/** Shown when the request never reached the server, or the server failed in a generic way. */
 export const UNREACHABLE = "The server is unreachable or busy. Please try again in a moment.";
 
 /** HTTP status of an RTK Query error, or undefined for network failures. */

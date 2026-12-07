@@ -1,8 +1,10 @@
+// Agent form schema, plus the conversions between form values and the create and update request bodies.
 import { z } from "zod";
 import { LANGUAGE_CODES } from "../../lib/languages";
 import { DEFAULT_MODEL } from "../../lib/constants";
 import type { Agent, AgentCreate, AgentUpdate, ModelOption, ModelParams } from "../../types/api";
 
+/** Allowed slug: 2 to 40 lowercase letters, digits or hyphens. */
 export const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 export const SLUG_MESSAGE = "Use 2-40 lowercase letters, digits and hyphens";
 const num = (min: number, max: number) => z.number().min(min, `Min ${min}`).max(max, `Max ${max}`).nullable();
@@ -21,6 +23,7 @@ const voice = z
     if (!v4 && v.loudness != null) ctx.addIssue({ code: "custom", path: ["loudness"], message: "Loudness is only supported on v4" });
   });
 
+/** Client-side validation for the agent form. It runs before any request is sent. */
 export const agentSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100, "Max 100 characters"),
   slug: z.string().regex(SLUG_RE, SLUG_MESSAGE),
@@ -42,6 +45,7 @@ export const agentSchema = z.object({
 });
 export type AgentForm = z.infer<typeof agentSchema>;
 
+/** Starting values for a new agent: English, the bulbul v4-flash voice model, and the default chat model. */
 export const emptyAgent: AgentForm = {
   name: "", slug: "", description: "", instructions: "", tone: "", instructions_template_id: null, tone_template_id: null, is_orchestrator: false,
   languages: ["en-IN"],
@@ -49,6 +53,7 @@ export const emptyAgent: AgentForm = {
   model_name: DEFAULT_MODEL, model_params: { temperature: null, top_p: null, max_tokens: null, reasoning_effort: null },
 };
 
+/** Converts a stored agent into form values. Missing optional numbers become null, so the inputs stay controlled. */
 export const toForm = (a: Agent): AgentForm => ({
   ...emptyAgent, name: a.name, slug: a.slug, description: a.description, instructions: a.instructions, tone: a.tone,
   languages: a.languages, model_name: a.model_name,
@@ -70,8 +75,10 @@ export function effortFor(model: ModelOption | undefined, current: string | null
   return efforts.length > 0 && !efforts.includes(current) ? null : current;
 }
 
-/** `reasoning` is false when the chosen model is known to lack reasoning: effort is then never sent. */
-/** `withVoice` is false when the voice fields are untouched: a stored speaker Sarvam later dropped must not block other edits. */
+/**
+ * Builds the update body. `reasoning` false (the model is known to lack reasoning) drops the effort.
+ * `withVoice` false (voice fields untouched) omits the voice, so a stored speaker Sarvam later dropped does not block other edits.
+ */
 export function toUpdate(f: AgentForm, reasoning: boolean, withVoice = true): AgentUpdate {
   const params = dropNulls(f.model_params) as ModelParams;
   if (!reasoning) delete params.reasoning_effort;
@@ -99,6 +106,7 @@ export function toCreate(f: AgentForm, reasoning: boolean, bodyOf: (templateId: 
   };
 }
 
+/** Field paths the server can report errors on. Other server errors are shown as a page-level alert. */
 export const AGENT_FIELD_PATHS = new Set([
   "name", "slug", "description", "instructions", "tone", "languages", "model_name",
   "voice.model", "voice.speaker", "voice.pace", "voice.pitch", "voice.loudness",

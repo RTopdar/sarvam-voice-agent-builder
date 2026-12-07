@@ -1,3 +1,4 @@
+// Price list grouped by kind of unit (language model, speech to text, text to speech), with model and tier filters and an add dialog.
 import Payments from "@mui/icons-material/Payments";
 import { Alert, Box, Button, Dialog, DialogContent, DialogTitle, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { Fragment, useState } from "react";
@@ -19,6 +20,7 @@ const GROUPS: { title: string; units: PriceUnit[] }[] = [
 ];
 const COLUMNS = ["Model", "Plan tier", "Price", "Unit", "Effective from", "Effective to", "Source note", ""];
 
+/** Route element for the prices page: a grouped table with model and tier filters, and an add dialog. */
 export default function PricesPage() {
   const prices = useListPricesQuery();
   const [model, setModel] = useState("");

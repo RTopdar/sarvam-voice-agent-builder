@@ -1,3 +1,4 @@
+// Ctrl/Cmd+K command palette: a searchable list of pages, apps, agents and a few actions, driven entirely from the keyboard.
 import { Box, Dialog, InputBase, Typography, useColorScheme } from "@mui/material";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMatches, useNavigate } from "react-router";
@@ -50,6 +51,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const q = query.trim().toLowerCase();
   const results = commands.filter((c) => !q || `${c.label} ${c.keywords ?? ""}`.toLowerCase().includes(q));
   const at = Math.min(active, Math.max(results.length - 1, 0));
+  // Combobox pattern: keyboard focus stays in the input, and aria-activedescendant points at the highlighted option.
   const optionId = (c: Command) => `${listId}-${c.id}`;
   const run = (c?: Command) => { if (c) { onClose(); c.run(); } };
 
@@ -84,6 +86,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Dialog wrapper for the palette. Running a command or pressing Escape closes it. */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose}

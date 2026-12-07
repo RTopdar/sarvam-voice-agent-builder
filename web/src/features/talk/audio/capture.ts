@@ -1,5 +1,7 @@
+// Microphone capture for a call: the mic goes through an AudioWorklet that emits 16 kHz PCM16 frames.
 import workletUrl from "./capture-worklet.ts?worker&url";
 
+/** A running capture. `ctx` is the AudioContext, and `stop()` releases the mic and closes the context. */
 export interface Capture {
   stop(): void;
   ctx: AudioContext;
@@ -7,6 +9,7 @@ export interface Capture {
 
 /** Mic to 16 kHz mono PCM16 frames of FRAME_SAMPLES. Nothing is recorded or persisted. */
 export async function startCapture(onFrame: (pcm: ArrayBuffer) => void): Promise<Capture> {
+  // Echo cancellation keeps the agent's own voice out of the mic. The Talk page asks for headphones for the same reason.
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
   });

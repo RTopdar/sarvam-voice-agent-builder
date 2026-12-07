@@ -1,3 +1,4 @@
+// One call's detail page: what was said, any handoffs between agents, and per-turn timing and cost.
 import { Alert, Box, Paper, Stack, Typography } from "@mui/material";
 import { useParams } from "react-router";
 import { CardSkeleton } from "../../components/Skeletons";
@@ -8,6 +9,7 @@ import { useGetConversationQuery } from "./conversationsApi";
 import { inr, seconds } from "../../lib/format";
 import { TurnTable } from "./TurnTable";
 
+/** Route element for one call. Shows a skeleton while loading and an error message if the call cannot be read. */
 export default function ConversationDetailPage() {
   const { id = "" } = useParams();
   const { data, isLoading, isError } = useGetConversationQuery(id);

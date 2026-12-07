@@ -1,3 +1,4 @@
+// Prompt section of the agent form: instructions and tone fields, each with a menu that copies in a saved template.
 import { Button, Menu, MenuItem, Stack } from "@mui/material";
 import { useState } from "react";
 import type { Control } from "react-hook-form";
@@ -28,6 +29,7 @@ interface Props {
   apply: (kind: TemplateKind, id: string, body: string) => void;
 }
 
+/** Instructions and tone fields. `apply` receives the picked template, so the parent can record its id. */
 export function PromptSection({ control, apply }: Props) {
   return (
     <Stack spacing={3}>

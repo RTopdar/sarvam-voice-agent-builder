@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+// Form for adding one price row. Values are typed in human units and converted to the stored per-unit form before sending.
 import { Alert, Button, MenuItem, Stack } from "@mui/material";
 import { useState } from "react";
 import { useForm, useWatch, type FieldPath } from "react-hook-form";
@@ -8,9 +9,11 @@ import { UNIT_INFO, toPerUnit } from "../../lib/format";
 import { useCreatePriceMutation } from "./pricesApi";
 import { PLAN_TIERS, PRICE_FIELD_PATHS, UNITS, priceSchema, type PriceForm } from "./priceSchema";
 
+/** Message for a 409: the same model, unit, tier and start date already has a price. */
 export const DUPLICATE_PRICE = "A price for this model/unit/tier/start date already exists";
 const defaults: PriceForm = { model_id: "", unit: "token_in", plan_tier: "pay_as_you_go", value: "", effective_from: "", effective_to: "", source_note: "" };
 
+/** Add-price form. When `onDone` is given, a Close button calls it. */
 export function AddPriceForm({ onDone }: { onDone?: () => void }) {
   const [create] = useCreatePriceMutation();
   const [error, setMessage] = useState<string | null>(null);

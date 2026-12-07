@@ -1,9 +1,11 @@
+// Latency stats table, one row per model, stage and source. Rows over budget are flagged in the stage cell.
 import ErrorOutline from "@mui/icons-material/ErrorOutline";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from "@mui/material";
 import { StatusChip } from "../../components/StatusChip";
 import { formatMs } from "../../lib/format";
 import type { LatencyStats } from "../../types/api";
 
+/** Stats table for the given rows. `label` names the table for screen readers. */
 export function LatencyTable({ rows, label = "Latency" }: { rows: LatencyStats[]; label?: string }) {
   return (
     <TableContainer>

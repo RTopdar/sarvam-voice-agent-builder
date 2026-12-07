@@ -1,3 +1,4 @@
+// Sign-in form. After a successful sign-in it returns the user to the page they were sent from, if any.
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Alert, Box, Button, Link, TextField } from "@mui/material";
 import { useState } from "react";
@@ -13,9 +14,11 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
+/** Sign-in route. Redirects back to the page the user asked for before being sent to login. */
 export function LoginPage() {
   const navigate = useNavigate();
   const requested = (useLocation().state as { from?: string } | null)?.from;
+  // Only same-origin paths are accepted: a protocol-relative "//host" value is rejected, so the redirect cannot leave the site.
   const from = requested && /^\/(?!\/)/.test(requested) ? requested : "/apps";
   const signIn = useSignIn();
   const [error, setError] = useState<string | null>(null);

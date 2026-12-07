@@ -1,12 +1,15 @@
+// Generic data table: column definitions, optional client-side sorting, a loading skeleton, an empty state and row selection.
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel } from "@mui/material";
 import { useState, type ReactNode } from "react";
 import { TableSkeleton } from "./Skeletons";
 
+/** One column: `render` draws the cell, and `sortValue` makes the header sortable. */
 export type Column<T> = {
   key: string; header: string; render: (row: T) => ReactNode;
   align?: "left" | "right"; numeric?: boolean; sortValue?: (row: T) => string | number; width?: number | string;
 };
 
+/** Table over `rows`. Sorting runs in the browser and applies only to columns that define `sortValue`. */
 export function DataTable<T>({ columns, rows, getRowId, onRowClick, loading, empty, stickyHeader, dense, selectedId, label, skeletonRows = 5 }: {
   columns: Column<T>[]; rows: T[]; getRowId: (row: T) => string; onRowClick?: (row: T) => void; loading?: boolean;
   empty?: ReactNode; stickyHeader?: boolean; dense?: boolean; selectedId?: string; label: string; skeletonRows?: number;
@@ -26,6 +29,7 @@ export function DataTable<T>({ columns, rows, getRowId, onRowClick, loading, emp
       <Table aria-label={label} stickyHeader={stickyHeader} size={dense ? "small" : "medium"}>
         <TableHead>
           <TableRow>
+            {/* aria-sort on each sortable header lets screen readers announce the current order. */}
             {columns.map((c) => {
               const align = c.align ?? (c.numeric ? "right" : "left");
               const active = sort?.key === c.key;

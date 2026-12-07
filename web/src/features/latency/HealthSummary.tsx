@@ -1,3 +1,4 @@
+// Plain-language health verdicts for greeting, end-of-speech and response-gap timing from live calls, with a guide to reading the numbers.
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import Mic from "@mui/icons-material/Mic";
 import { Accordion, AccordionDetails, AccordionSummary, Button, IconButton, Paper, Stack, Tooltip, Typography } from "@mui/material";
@@ -9,8 +10,10 @@ import type { LatencyStats } from "../../types/api";
 import { RESPONSE_GAP_BUDGET_MS } from "../../lib/constants";
 import { useListLatencyQuery } from "./latencyApi";
 
+// Over budget by more than this factor is "too slow"; between the budget and this factor it is "borderline".
 const BORDERLINE = 1.25;
 
+/** Response-gap budget in ms: the row's `budget_ms` when the server sent one, else the default. */
 export const gapBudget = (r?: LatencyStats) => r?.budget_ms ?? RESPONSE_GAP_BUDGET_MS;
 
 /** Of several models' rows for one stage, the busiest one: it is what callers mostly experience. */
@@ -49,6 +52,7 @@ function Guide({ budget }: { budget: number }) {
   );
 }
 
+/** Verdict per timing metric for live calls, plus a guide to the numbers. Shows a hint to make a call when there is no data. */
 export function HealthSummary({ days }: { days: number }) {
   const { data, isError } = useListLatencyQuery({ source: "live", stage: "", days });
   const rows = data ?? [];

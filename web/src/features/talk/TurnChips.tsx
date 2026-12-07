@@ -1,3 +1,4 @@
+// Per-turn numbers shown under an agent reply (cost, gap, TTFT, tokens), and the "latest timings" cards on the talk page.
 import { memo } from "react";
 import { Box, Chip, Stack, Tooltip, Typography } from "@mui/material";
 import { SectionCard } from "../../components/SectionCard";
@@ -22,6 +23,7 @@ function Pill({ label, tip }: { label: string; tip: string }) {
   );
 }
 
+/** Chips for one finished agent turn. Each chip has a tooltip that explains its number. */
 export function TurnChips({ done }: { done: TurnSummary }) {
   const { latency: l } = done;
   return (
@@ -36,6 +38,7 @@ export function TurnChips({ done }: { done: TurnSummary }) {
   );
 }
 
+/** The "Latest timings" cards. Memoised so they do not re-render on every streamed delta. */
 export const LatencyStrip = memo(function LatencyStrip({ latest }: { latest: TurnLatency }) {
   const cell = (label: string, v: number | null | undefined, note: string) => (
     <StatCard label={label} value={v == null ? "—" : `${Math.round(v)}`} unit={v == null ? undefined : "ms"} footnote={note} />
@@ -51,6 +54,7 @@ export const LatencyStrip = memo(function LatencyStrip({ latest }: { latest: Tur
   );
 });
 
+/** Collapsible glossary of the turn numbers, using the same texts as the chip tooltips. */
 export function NumbersHelp() {
   return (
     <Box component="details" sx={{ "& summary": { cursor: "pointer", fontWeight: 550, fontSize: 14 }, mt: 2 }}>

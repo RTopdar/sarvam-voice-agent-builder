@@ -1,3 +1,4 @@
+// React hook that runs a voice call and exposes its state, transcript, mic level and timers to the talk page.
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useStore } from "react-redux";
 import { refreshAccessToken } from "../../api/baseApi";
@@ -9,10 +10,13 @@ import { emptyTranscript, transcriptReducer, type TranscriptState } from "./tran
 
 /** What the call is doing right now, in terms the status line can phrase plainly. */
 export type Phase = "listening" | "thinking" | "speaking";
+/** The agent that is speaking, or was named in a handoff. `name` is set only once it is known. */
 export interface Speaker { id: string; name?: string }
 type TranscriptAction = ServerEvent | { type: "reset" };
 const reducer = (s: TranscriptState, a: TranscriptAction) => (a.type === "reset" ? emptyTranscript : transcriptReducer(s, a));
+// About 12 level updates a second, which is the rate MicMeter can show without re-rendering the page.
 const LEVEL_EVERY_MS = 80;
+// Loudness of a 16-bit PCM frame on a 0..1 scale. An RMS of 8000 or more fills the meter.
 const rms = (pcm: ArrayBuffer) => {
   const s = new Int16Array(pcm);
   let sum = 0;
@@ -20,6 +24,7 @@ const rms = (pcm: ArrayBuffer) => {
   return Math.min(1, Math.sqrt(sum / (s.length || 1)) / 8000);
 };
 
+/** Runs calls for one app. `start` ends any call still in progress first; `end` asks the server to finish the call. */
 export function useCall(appId: string) {
   const store = useStore<RootState>();
   const [call, setCall] = useState<CallState>({ status: "idle" });

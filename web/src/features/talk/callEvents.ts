@@ -22,6 +22,7 @@ export type ServerEvent =
   | { type: "error"; code: ErrorCode; message: string }
   | { type: "call.ended"; reason: CallEndReason };
 
+/** Messages the client sends: the auth handshake, a refreshed token, or a request to end the call. */
 export type ClientMsg =
   | { type: "auth"; token: string; app_id: string }
   | { type: "auth.refresh"; token: string }

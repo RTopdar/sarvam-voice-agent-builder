@@ -1,3 +1,4 @@
+// Titled group of fields used by the agent and app editors.
 import { Box, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 

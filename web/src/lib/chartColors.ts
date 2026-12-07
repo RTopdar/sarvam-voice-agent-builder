@@ -1,3 +1,4 @@
+// Chart colour palettes for the light and dark schemes, read through a hook so charts follow the active theme.
 import { useColorScheme } from "@mui/material";
 
 /** Categorical slots from docs/design/ui-design-system.md (validated for both schemes); fixed order, never cycled. */
@@ -6,6 +7,7 @@ export const CHART_COLORS = {
   dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
 } as const;
 
+/** The palette for the active colour scheme. Charts take colours by index in this fixed order. */
 export function useChartColors(): readonly string[] {
   const { colorScheme } = useColorScheme();
   return CHART_COLORS[colorScheme === "dark" ? "dark" : "light"];

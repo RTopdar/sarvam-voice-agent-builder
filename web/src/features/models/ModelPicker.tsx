@@ -1,3 +1,4 @@
+// Model picker table: catalog data, prices and measured latency side by side. The saved model is a radio row, and cheapest and fastest are tagged.
 import { Alert, Box, Button, Radio, Tooltip, Typography } from "@mui/material";
 import { DataTable, type Column } from "../../components/DataTable";
 import { LatencyPill } from "../../components/LatencyPill";
@@ -23,6 +24,7 @@ const placeholder = (id: string): ModelOption => ({
   default_parameters: {}, prices: {}, price_known: false, warnings: [], stale: false,
 });
 
+/** Model picker. `value` is the saved model id and `onChange` receives the id the user selects. */
 export function ModelPicker({ value, onChange }: Props) {
   const models = useListModelsQuery();
   const stats = useListLatencyQuery(PICKER_STATS);
@@ -31,6 +33,7 @@ export function ModelPicker({ value, onChange }: Props) {
 
   // A saved model stays selectable even when the catalog no longer lists it (or is down).
   const catalog = models.data ?? [];
+  // A saved model that the catalog no longer lists (or cannot be loaded) stays selectable as a placeholder row.
   const rows = !value || models.isLoading || catalog.some((m) => m.id === value) ? catalog : [placeholder(value), ...catalog];
 
   const rowsOut = rows.filter((m) => m.price_known && m.prices.token_out != null);

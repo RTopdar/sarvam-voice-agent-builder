@@ -1,6 +1,8 @@
+// Page title row: title, optional status badge, description, and action buttons on the right.
 import { Box, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
+/** Header block for a page. `status` sits beside the title, and `actions` are grouped on the right. */
 export function PageHeader({ title, description, actions, status }: {
   title: string; description?: ReactNode; actions?: ReactNode; status?: ReactNode;
 }) {

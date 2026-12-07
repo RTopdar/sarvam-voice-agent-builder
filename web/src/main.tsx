@@ -1,3 +1,4 @@
+// Entry point: mounts the app with the Redux store, the MUI theme and the router, and loads the global fonts and tokens.
 import "@fontsource-variable/inter";
 import { CssBaseline, ThemeProvider } from "@mui/material";
 import { StrictMode } from "react";

@@ -1,10 +1,13 @@
 import type { ClientMsg, ServerEvent } from "./callEvents";
 
+/** WebSocket endpoint for calls on this origin; wss when the page is served over https. */
 export const callUrl = () =>
   `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/ws/conversations`;
 
+// After asking the server to end, give it this long to close before the socket is closed locally.
 const END_GRACE_MS = 2000;
 
+/** Credentials, the app id, and the callbacks for one CallSocket. */
 export interface CallSocketOptions {
   url: string;
   appId: string;
@@ -61,6 +64,7 @@ export class CallSocket {
     this.ws?.close(1000);
   }
 
+  // The server warns before the token expires; refreshing on the open socket keeps the call running without a reconnect.
   private async refreshToken() {
     const token = await this.o.refresh();
     if (token) this.send({ type: "auth.refresh", token });

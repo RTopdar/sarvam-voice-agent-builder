@@ -1,3 +1,4 @@
+// Create or edit an agent: one react-hook-form for all sections, server error mapping, and the orchestrator and deactivate actions.
 import { zodResolver } from "@hookform/resolvers/zod";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { Alert, Box, Button, Stack } from "@mui/material";
@@ -28,11 +29,13 @@ import { ModelSection } from "./sections/ModelSection";
 import { PromptSection } from "./sections/PromptSection";
 import { LanguageSection, VoiceSection } from "./sections/VoiceSection";
 
+/** Route element for new and existing agents. It waits for an existing agent to load before showing the form. */
 export default function AgentEditorPage() {
   const { appId = "", agentId } = useParams();
   const agent = useGetAgentQuery(agentId ?? skipToken);
   if (agentId && agent.isLoading) return <div aria-label="Loading agent" role="status"><FormSkeleton rows={6} /></div>;
   if (agentId && !agent.data) return <Alert severity="error">{errorMessage(agent.error, "Agent not found")}</Alert>;
+  // The key remounts the form when the route moves between agents, so each form starts from its own data.
   return <AgentEditor key={agentId ?? "new"} appId={appId} agent={agent.data} />;
 }
 

@@ -1,6 +1,8 @@
+// Centred placeholder for an empty list or page: icon, title, optional text, and up to two actions.
 import { Box, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 
+/** Placeholder for an empty list. `compact` reduces the vertical padding for use inside cards and tables. */
 export function EmptyState({ icon, title, body, action, secondary, compact }: {
   icon: ReactNode; title: string; body?: string; action?: ReactNode; secondary?: ReactNode; compact?: boolean;
 }) {

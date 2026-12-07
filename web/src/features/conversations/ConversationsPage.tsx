@@ -1,3 +1,4 @@
+// Paged list of calls, newest first, with an app filter and the latency health summary above the table.
 import Forum from "@mui/icons-material/Forum";
 import { Alert, Button, MenuItem, Stack, TextField } from "@mui/material";
 import { useState } from "react";
@@ -23,6 +24,7 @@ const cols: Column<ConversationSummary>[] = [
   { key: "cost", header: "Cost", numeric: true, render: (c) => inr(c.price_known ? c.cost_inr : null) },
 ];
 
+/** Route element for the call list. Pages hold 20 calls, and paging is by offset. */
 export default function ConversationsPage() {
   const [appId, setAppId] = useState("");
   const [offset, setOffset] = useState(0);

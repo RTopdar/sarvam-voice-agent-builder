@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+// App list with a create dialog. The dialog is open whenever the URL has ?new=1, which is how the command palette opens it.
 import GraphicEq from "@mui/icons-material/GraphicEq";
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Link, Stack, Typography } from "@mui/material";
 import { useState } from "react";
@@ -54,6 +55,7 @@ function CreateAppDialog({ onClose }: { onClose: () => void }) {
 }
 
 
+/** Route element for the app list. The create dialog opens when the URL has `?new=1`. */
 export default function AppsPage() {
   const apps = useListAppsQuery();
   const navigate = useNavigate();

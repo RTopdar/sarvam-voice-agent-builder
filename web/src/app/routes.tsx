@@ -1,3 +1,4 @@
+// Route table. Feature pages are lazy-loaded; the guards decide whether a URL renders the login pages or the admin shell.
 import { Navigate, createBrowserRouter } from "react-router";
 import { LoginPage } from "../features/auth/LoginPage";
 import { PublicOnly } from "../features/auth/PublicOnly";
@@ -9,6 +10,7 @@ const page = (load: () => Promise<{ default: React.ComponentType }>) => async ()
   Component: (await load()).default,
 });
 
+/** Browser router. Login and signup sit outside the admin guard; every other page needs an admin session. */
 export const router = createBrowserRouter([
   {
     element: <PublicOnly />,
