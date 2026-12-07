@@ -10,7 +10,8 @@ async def _reset_session(state: RetryCallState) -> None:
     await state.args[0].rollback()
 
 
-# Only for reads and idempotent writes whose first argument is the AsyncSession.
+# Only for reads and idempotent writes that own the whole transaction and take the AsyncSession first.
+# Never on repositories or helpers called mid-transaction: the rollback would drop flushed rows and locks.
 db_retry = retry(
     retry=retry_if_exception(is_transient),
     stop=stop_after_attempt(DB_ATTEMPTS),

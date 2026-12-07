@@ -1,11 +1,19 @@
+import importlib
+import inspect
+import pkgutil
+from datetime import date
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from tenacity import wait_none
 
+import vap.repositories
 from vap.core.retry import db_retry
-from vap.repositories import templates
+from vap.models.agent import PromptTemplate
+from vap.models.enums import TemplateKind
+from vap.services import price_service, template_service
 
 
 class _Orig(Exception):
@@ -73,8 +81,39 @@ async def test_endpoint_returns_503_envelope_after_retries(
         return await real(self, statement, *a, **k)
 
     monkeypatch.setattr(AsyncSession, "execute", flaky)
-    monkeypatch.setattr(templates.list_all.retry, "wait", wait_none())  # type: ignore[attr-defined]
+    monkeypatch.setattr(template_service.list_templates.retry, "wait", wait_none())  # type: ignore[attr-defined]
     r = await client.get("/api/v1/admin/templates", headers=admin_headers)
     assert (r.status_code, len(attempts)) == (503, 3)
     assert r.json()["error"]["retryable"] is True
     assert r.headers["retry-after"] == "2"
+
+
+async def test_failure_inside_a_transaction_is_not_retried_away(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    template = PromptTemplate(name="earlier", kind=TemplateKind.tone, body="b")
+    session.add(template)
+    await session.flush()
+    real, failed = AsyncSession.execute, []
+
+    async def flaky_once(self, statement, *a, **k):  # noqa: ANN001, ANN002, ANN003, ANN202
+        if not failed and "FROM price" in str(statement):
+            failed.append(1)
+            raise OperationalError("s", {}, _Orig("connection reset"))
+        return await real(self, statement, *a, **k)
+
+    monkeypatch.setattr(AsyncSession, "execute", flaky_once)
+    # a retry here would roll back the flushed row and let the caller commit without it
+    with pytest.raises(OperationalError):
+        await price_service.active_price_rows(session, "m", date(2026, 1, 1), "pro")
+    assert await session.get(PromptTemplate, template.id) is not None
+
+
+def test_repositories_never_retry() -> None:
+    decorated = [
+        f"{info.name}.{name}"
+        for info in pkgutil.iter_modules(vap.repositories.__path__)
+        for name, fn in vars(importlib.import_module(f"vap.repositories.{info.name}")).items()
+        if inspect.iscoroutinefunction(fn) and hasattr(fn, "retry")
+    ]
+    assert decorated == []

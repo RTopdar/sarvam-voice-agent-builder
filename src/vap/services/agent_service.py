@@ -11,10 +11,11 @@ from vap.models.app import App
 from vap.models.enums import TemplateKind
 from vap.repositories import agents as repo
 from vap.repositories import apps as app_repo
-from vap.repositories import templates as template_repo
 from vap.schemas.agent import AgentCreate, AgentUpdate
 from vap.schemas.sarvam_config import VoiceConfig
+from vap.services.app_service import AppNotFound
 from vap.services.model_catalog import CatalogUnavailable, ModelCatalog
+from vap.services.template_service import load_template
 
 log = structlog.get_logger()
 
@@ -22,14 +23,6 @@ VERSIONED_FIELDS = ("instructions", "tone", "model_name", "model_params", "langu
 
 
 class AgentNotFound(Exception):
-    pass
-
-
-class AppNotFound(Exception):
-    pass
-
-
-class TemplateNotFound(Exception):
     pass
 
 
@@ -76,16 +69,20 @@ def _check_speaker(voice: VoiceConfig) -> None:
         raise InvalidModelParams(f"Speaker {voice.speaker} is not a known {voice.model} voice")
 
 
+@db_retry
 async def list_agents(session: AsyncSession, app_id: UUID, include_inactive: bool) -> list[Agent]:
     await _require_app(session, app_id)
     return await repo.list_agents(session, app_id, include_inactive)
 
 
-async def get_agent(session: AsyncSession, agent_id: UUID) -> Agent:
+async def _load(session: AsyncSession, agent_id: UUID) -> Agent:
     agent = await repo.get_agent(session, agent_id)
     if agent is None:
         raise AgentNotFound
     return agent
+
+
+get_agent = db_retry(_load)  # for callers that own the transaction
 
 
 async def create_agent(
@@ -125,7 +122,7 @@ async def create_agent(
 async def update_agent(
     session: AsyncSession, agent_id: UUID, data: AgentUpdate, catalog: ModelCatalog
 ) -> Agent:
-    agent = await get_agent(session, agent_id)
+    agent = await _load(session, agent_id)
     changes = data.model_dump(exclude_unset=True, exclude_none=True)
     if "model_params" in changes or "model_name" in changes:
         params = changes.get("model_params", agent.model_params)
@@ -147,7 +144,7 @@ async def update_agent(
 
 @db_retry
 async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
-    agent = await get_agent(session, agent_id)
+    agent = await _load(session, agent_id)
     await repo.lock_app(session, agent.app_id)
     await session.refresh(agent)
     if agent.is_active and agent.is_orchestrator:
@@ -161,7 +158,7 @@ async def deactivate_agent(session: AsyncSession, agent_id: UUID) -> None:
 @db_retry
 async def switch_orchestrator(session: AsyncSession, app_id: UUID, agent_id: UUID) -> Agent:
     app = await _require_app(session, app_id, lock=True)
-    target = await get_agent(session, agent_id)
+    target = await _load(session, agent_id)
     if target.app_id != app_id or not target.is_active:
         raise InvalidOrchestratorTarget
     current = await repo.active_orchestrator(session, app_id)
@@ -202,9 +199,7 @@ def _classify(exc: IntegrityError) -> Exception:
 async def _template_body(session: AsyncSession, template_id: UUID | None, kind: TemplateKind) -> str | None:
     if template_id is None:
         return None
-    template = await template_repo.get_by_id(session, template_id)
-    if template is None:
-        raise TemplateNotFound
+    template = await load_template(session, template_id)
     if template.kind != kind:
         raise TemplateKindMismatch
     return template.body

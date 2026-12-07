@@ -6,6 +6,7 @@ from datetime import UTC
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap.core.retry import db_retry
 from vap.models.enums import SampleSource, Stage
 from vap.models.latency import LatencySample
 from vap.repositories import latency as repo
@@ -68,6 +69,7 @@ def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
     )
 
 
+@db_retry
 async def latency_stats(
     session: AsyncSession,
     budget_ms: int,
@@ -83,6 +85,7 @@ async def latency_stats(
     return [_stats(group, budget_ms) for _, group in sorted(groups.items())]
 
 
+@db_retry
 async def latency_series(session: AsyncSession, model_id: str, days: int) -> list[LatencyPoint]:
     rows = await repo.recent_samples(session, None, model_id, None, days)
     by_day: dict = defaultdict(list)

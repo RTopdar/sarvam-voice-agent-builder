@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vap.core import security
 from vap.core.config import Settings
+from vap.core.retry import db_retry
 from vap.models.base import new_id
 from vap.models.user import RefreshToken, User
 from vap.repositories import users as repo
@@ -61,8 +62,13 @@ async def _issue_pair(session: AsyncSession, settings: Settings, user_id: UUID) 
     return TokenPair(access_token=access, refresh_token=refresh)
 
 
+@db_retry  # login's first statement, so a rollback loses nothing
+async def _find_by_email(session: AsyncSession, email: str) -> User | None:
+    return await repo.get_by_email(session, email)
+
+
 async def login(session: AsyncSession, settings: Settings, email: str, password: str) -> TokenPair:
-    user = await repo.get_by_email(session, email.strip().lower())
+    user = await _find_by_email(session, email.strip().lower())
     ok = await asyncio.to_thread(
         security.verify_password, password, user.hashed_password if user else security.DUMMY_HASH
     )

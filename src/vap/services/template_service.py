@@ -20,15 +20,19 @@ class TemplateNameTaken(Exception):
     pass
 
 
+@db_retry
 async def list_templates(session: AsyncSession) -> list[PromptTemplate]:
     return list(await repo.list_all(session))
 
 
-async def get_template(session: AsyncSession, template_id: UUID) -> PromptTemplate:
+async def load_template(session: AsyncSession, template_id: UUID) -> PromptTemplate:
     template = await repo.get_by_id(session, template_id)
     if template is None:
         raise TemplateNotFound
     return template
+
+
+get_template = db_retry(load_template)  # for callers that own the transaction
 
 
 async def create_template(session: AsyncSession, data: TemplateCreate) -> PromptTemplate:
@@ -43,7 +47,7 @@ async def create_template(session: AsyncSession, data: TemplateCreate) -> Prompt
 async def update_template(
     session: AsyncSession, template_id: UUID, data: TemplateUpdate
 ) -> PromptTemplate:
-    template = await get_template(session, template_id)
+    template = await load_template(session, template_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(template, field, value)
     session.add(template)
@@ -53,7 +57,7 @@ async def update_template(
 
 
 async def delete_template(session: AsyncSession, template_id: UUID) -> None:
-    template = await get_template(session, template_id)
+    template = await load_template(session, template_id)
     await session.delete(template)
     await session.commit()
     log.info("template.deleted", template_id=str(template_id))

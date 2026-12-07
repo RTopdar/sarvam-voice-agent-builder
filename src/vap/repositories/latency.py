@@ -5,7 +5,6 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
-from vap.core.retry import db_retry
 from vap.models.base import utcnow
 from vap.models.enums import SampleSource, Stage
 from vap.models.latency import LatencySample
@@ -13,7 +12,6 @@ from vap.models.latency import LatencySample
 WINDOW_CAP = 2000
 
 
-@db_retry
 async def recent_samples(
     session: AsyncSession,
     source: SampleSource | None,

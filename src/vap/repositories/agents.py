@@ -3,7 +3,6 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
-from vap.core.retry import db_retry
 from vap.models.agent import Agent
 from vap.models.app import App
 
@@ -12,7 +11,6 @@ async def get_agent(session: AsyncSession, agent_id: UUID) -> Agent | None:
     return await session.get(Agent, agent_id)
 
 
-@db_retry
 async def list_agents(session: AsyncSession, app_id: UUID, include_inactive: bool) -> list[Agent]:
     query = select(Agent).where(Agent.app_id == app_id).order_by(col(Agent.created_at))
     if not include_inactive:

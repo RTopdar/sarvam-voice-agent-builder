@@ -5,13 +5,14 @@ from fastapi import APIRouter, HTTPException, Request, status
 from vap.api.deps import SessionDep
 from vap.schemas.agent import AgentCreate, AgentRead, AgentUpdate, OrchestratorSwitch
 from vap.services import agent_service as service
+from vap.services.template_service import TemplateNotFound
 
 router = APIRouter(tags=["admin-agents"])
 
 _NOT_FOUND = {
     service.AgentNotFound: "Agent not found",
     service.AppNotFound: "App not found",
-    service.TemplateNotFound: "Template not found",
+    TemplateNotFound: "Template not found",
 }
 
 
@@ -34,7 +35,7 @@ def _http_error(exc: Exception) -> HTTPException:  # noqa: PLR0911
 _HANDLED = (
     service.AgentNotFound,
     service.AppNotFound,
-    service.TemplateNotFound,
+    TemplateNotFound,
     service.TemplateKindMismatch,
     service.AgentSlugTaken,
     service.OrchestratorConflict,

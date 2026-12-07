@@ -17,7 +17,7 @@ Business rules for agents behind the [agent routes](/doc/feature/api_routes_admi
 
 - On create, a `template_id` copies the template text (`_template_body`); `TemplateKindMismatch` if the kind does not fit. The agent keeps no live link to later template edits.
 - `version` increments on every update.
-- Slug clash raises `AgentSlugTaken`; unknown app/agent/template raise `AppNotFound`, `AgentNotFound`, `TemplateNotFound`.
+- Slug clash raises `AgentSlugTaken`; unknown app/agent/template raise `AppNotFound` (from [service_app](/doc/feature/service_app.md)), `AgentNotFound`, `TemplateNotFound` (from [service_template](/doc/feature/service_template.md)).
 - `switch_orchestrator` flushes the old flag before setting the new one, so the partial unique index is never violated. Invalid target raises `InvalidOrchestratorTarget`.
 - Deactivate is soft (`is_active = false`). The current orchestrator cannot be deactivated (`OrchestratorConflict`); switch first.
 - Create refuses a second orchestrator in the same app (`OrchestratorConflict`).

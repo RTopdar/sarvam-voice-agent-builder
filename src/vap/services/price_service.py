@@ -28,6 +28,7 @@ class InvalidPriceWindow(Exception):
     pass
 
 
+@db_retry
 async def list_prices(
     session: AsyncSession, model_id: str | None, plan_tier: str | None, unit: PriceUnit | None
 ) -> Sequence[Price]:

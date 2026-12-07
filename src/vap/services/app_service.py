@@ -5,6 +5,7 @@ import structlog
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from vap.core.retry import db_retry
 from vap.models.app import App
 from vap.repositories import apps as repo
 from vap.schemas.app import AppCreate, AppRead, AppUpdate
@@ -20,11 +21,13 @@ class AppSlugTaken(Exception):
     pass
 
 
+@db_retry
 async def list_apps(session: AsyncSession, include_inactive: bool) -> list[AppRead]:
     apps = await repo.list_apps(session, include_inactive)
     return await _to_reads(session, apps)
 
 
+@db_retry
 async def get_app(session: AsyncSession, app_id: UUID) -> AppRead:
     return (await _to_reads(session, [await _load(session, app_id)]))[0]
 

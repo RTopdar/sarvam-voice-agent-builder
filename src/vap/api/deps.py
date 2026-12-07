@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vap.core import security
 from vap.core.config import Settings
+from vap.core.retry import db_retry
 from vap.models.user import User
 from vap.repositories import users as repo
 
@@ -33,6 +34,7 @@ class InvalidCredentials(Exception):
     """Bad, expired or wrong-type token, or the user is gone or inactive."""
 
 
+@db_retry  # always the first statement on its session
 async def authenticate_access_token(
     session: AsyncSession, settings: Settings, token: str
 ) -> tuple[User, security.TokenClaims]:
