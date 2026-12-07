@@ -38,7 +38,7 @@ Fill in one row per item. Write **Pass**, **Fail** or **N/A** in the Result colu
 
 You need Docker, Node.js 22 or newer, and `uv` installed. The README has the full list.
 
-1. Open a terminal in the project folder (`/home/rounak/Desktop/Projects/sarvam-voice-usecase`).
+1. Open a terminal in the project folder (the repo root).
 2. Run:
 
    ```bash
