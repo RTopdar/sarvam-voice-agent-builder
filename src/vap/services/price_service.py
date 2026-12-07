@@ -79,4 +79,4 @@ async def active_prices(
 def _classify(exc: IntegrityError) -> Exception:
     if "effective_from" in str(exc.orig):
         return PriceKeyTaken()
-    raise exc
+    return exc  # unknown constraint: the global handler maps it by SQLSTATE

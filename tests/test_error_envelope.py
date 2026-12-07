@@ -73,3 +73,28 @@ async def test_validation_error_lists_fields_and_keeps_detail(client: AsyncClien
     assert body["error"]["code"] == "validation_error"
     assert "username" in body["error"]["message"]
     assert isinstance(body["detail"], list)
+
+
+PRICE = {
+    "model_id": "m", "plan_tier": "pro", "unit": "token_in", "inr_per_unit": "0.5",
+    "effective_from": "2026-01-01",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("exc", "status", "code"),
+    [
+        (IntegrityError("s", {}, _Orig("weird", "23000")), 409, "conflict"),
+        (OperationalError("s", {}, _Orig("server closed the connection")), 503, "service_unavailable"),
+    ],
+)
+async def test_admin_endpoint_db_failure_never_bare_500(
+    client: AsyncClient, admin_headers: dict, monkeypatch: pytest.MonkeyPatch, exc, status, code  # noqa: ANN001
+) -> None:
+    async def failing_commit(_self: object) -> None:
+        raise exc
+
+    monkeypatch.setattr("sqlalchemy.ext.asyncio.AsyncSession.commit", failing_commit)
+    r = await client.post("/api/v1/admin/prices", json=PRICE, headers=admin_headers)
+    assert r.status_code == status
+    assert r.json()["error"]["code"] == code

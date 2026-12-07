@@ -192,7 +192,7 @@ def _classify(exc: IntegrityError) -> Exception:
         return AgentSlugTaken()
     if "uq_agent_one_active_orchestrator" in message or "agent.app_id" in message:
         return OrchestratorConflict("App already has an orchestrator")
-    raise exc
+    return exc  # unknown constraint: the global handler maps it by SQLSTATE
 
 
 async def _template_body(session: AsyncSession, template_id: UUID | None, kind: TemplateKind) -> str | None:
