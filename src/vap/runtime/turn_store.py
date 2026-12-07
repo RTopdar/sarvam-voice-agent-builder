@@ -4,12 +4,20 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col, select
 
 from vap.core.config import Settings
 from vap.core.constants import STT_MODEL, VAD_MODEL_ID
+from vap.core.retry import db_retry
 from vap.models import Agent, AgentRun, App, Conversation, HandoffEvent, Message, UsageEvent
 from vap.models.enums import MessageRole, RunStatus, SampleSource, Stage, TurnKind
-from vap.repositories.conversations import caller_turns_before, next_turn_index
+from vap.repositories.agents import list_agents
+from vap.repositories.conversations import (
+    caller_turns_before,
+    count_tool_calls,
+    next_turn_index,
+    recent_messages,
+)
 from vap.runtime.events import TurnLatency, UsageItem
 from vap.runtime.llm_turn import HandoffRequested, LlmDone, partial_units
 from vap.schemas.latency import LatencySampleCreate
@@ -83,6 +91,16 @@ class TurnResult:
     trace_id: str | None = None
     active_agent_id: UUID | None = None
     handoff_count: int = 0
+
+
+@db_retry
+async def load_turn_context(
+    session: AsyncSession, state: CallState
+) -> tuple[list[Agent], list[Message], int]:
+    """Everything a turn reads before it starts: active agents, recent messages, tool calls used."""
+    roster = await list_agents(session, state.app.id, include_inactive=False)
+    messages = await recent_messages(session, state.conversation_id, state.app.history_window * 2)
+    return list(roster), list(messages), await count_tool_calls(session, state.conversation_id)
 
 
 async def open_turn(session: AsyncSession, state: CallState, inp: TurnInput) -> AgentRun:
@@ -196,10 +214,14 @@ def _samples(conversation_id: UUID, result: TurnResult, first_turn: bool) -> lis
     return out
 
 
-async def close_turn(
+@db_retry  # one transaction: a retry redoes every row, so nothing may commit before the end
+async def _save_turn(
     session: AsyncSession, settings: Settings, turn: AgentRun, result: TurnResult
-) -> list[UsageEvent]:
+) -> tuple[AgentRun, list[UsageEvent]]:
     turn = await session.get(AgentRun, turn.id) or turn  # the open_turn session is gone
+    if turn.status is not RunStatus.running:  # the commit landed but its reply was lost: write nothing
+        saved = await session.execute(select(UsageEvent).where(col(UsageEvent.run_id) == turn.id))
+        return turn, list(saved.scalars().all())
     conversation_id = turn.conversation_id
     events = [await record_usage(session, settings, rec) for rec in _usage_records(turn, result)]
     last = result.segments[-1] if result.segments else None
@@ -234,6 +256,14 @@ async def close_turn(
         conv.active_agent_id, conv.handoff_count = result.active_agent_id, result.handoff_count
         session.add(conv)
     await session.commit()
+    return turn, events
+
+
+async def close_turn(
+    session: AsyncSession, settings: Settings, turn: AgentRun, result: TurnResult
+) -> list[UsageEvent]:
+    turn, events = await _save_turn(session, settings, turn, result)
+    conversation_id = turn.conversation_id
     if not result.interrupted:  # a cut-off turn has no meaningful response gap
         first_turn = await caller_turns_before(session, conversation_id, turn.index) == 0
         for sample in _samples(conversation_id, result, first_turn):

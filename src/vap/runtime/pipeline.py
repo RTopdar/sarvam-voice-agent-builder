@@ -21,8 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from vap.core.config import Settings
 from vap.core.constants import APOLOGY_TEXT, FALLBACK_TEXT
 from vap.models import Agent
-from vap.repositories.agents import list_agents
-from vap.repositories.conversations import count_tool_calls, recent_messages
 from vap.runtime.events import (
     AgentRef,
     AgentTextDelta,
@@ -44,6 +42,7 @@ from vap.runtime.turn_store import (
     TurnInput,
     TurnResult,
     close_turn,
+    load_turn_context,
     open_turn,
     turn_latency,
     usage_items,
@@ -281,19 +280,15 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
     settings, clock = deps.settings, deps.clock
     started = clock()
     async with deps.session_factory() as db:
-        roster = await list_agents(db, state.app.id, include_inactive=False)
-        agent = next((a for a in roster if a.id == state.active_agent_id), None) or next(
-            (a for a in roster if a.is_orchestrator), None
-        )
-        if agent is None:
-            yield ErrorEv(code="internal", message="This app has no active agent")
-            return
-        state.active_agent_id = agent.id
-        history = history_messages(
-            await recent_messages(db, state.conversation_id, state.app.history_window * 2),
-            state.app.history_window,
-        )
-        calls_used = await count_tool_calls(db, state.conversation_id)
+        roster, messages, calls_used = await load_turn_context(db, state)
+    agent = next((a for a in roster if a.id == state.active_agent_id), None) or next(
+        (a for a in roster if a.is_orchestrator), None
+    )
+    if agent is None:
+        yield ErrorEv(code="internal", message="This app has no active agent")
+        return
+    state.active_agent_id = agent.id
+    history = history_messages(messages, state.app.history_window)
     result = TurnResult(inp)
     opening = asyncio.ensure_future(_open(deps, state, inp))
     try:
