@@ -2,7 +2,7 @@
 
 A voice agent builder for Indian call centres and BPO teams, built on [Sarvam AI](https://www.sarvam.ai/). Admins design multi-agent voice apps: each app has one orchestrator agent that greets the caller, listens, and hands off to department agents such as billing or support, carrying the issue with it. Each agent runs a speech-to-text, LLM, text-to-speech (STT → LLM → TTS) pipeline with its own prompt, tone, language, voice and model. The backend is FastAPI with LangChain for agent execution and Postgres for state; the admin UI is React with MUI. Every model call is meant to be traced in Langfuse, and cost and latency are first-class: tokens, rupee cost and measured response gaps per stage, turn, agent and app. Target languages include Hinglish, Tamil-English and other Indian languages.
 
-> **Status: early.** The admin foundation is built: apps, agents, prompt templates, prices, the model catalog, a token meter and latency probes, with an admin UI. The conversation runtime, handoff, voice and cost dashboards are planned, not built. See [Status](#status).
+> **Status: early.** The admin foundation is built, and voice calls work end to end on a development machine: a signed-in user talks to an app in the browser, with multi-agent handoff, barge-in and a per-conversation cost and latency record. Voice has not yet been run with a real microphone or a live call check. Cost dashboards and the estimator are planned. See [Status](#status) and [Known limits](#known-limits).
 
 ## Contents
 
@@ -35,39 +35,39 @@ A voice agent builder for Indian call centres and BPO teams, built on [Sarvam AI
 | Latency probes | Built | Streamed probes per model, with p50, p90 and p95 and a 1 s response-gap budget flag |
 | Admin web UI | Built | Login, apps and agent editor, model picker with prices and measured TTFT, templates, prices, latency dashboard |
 | Scripts | Built | `scripts/dev.sh`, `scripts/test.sh`, `scripts/smoke.py` |
-| Conversation runtime and agent handoff | Planned | Plan 2. Per-turn `create_agent`, hub-and-spoke handoff, usage ledger |
-| WebSocket voice, server-side VAD, live partial transcripts, barge-in | Planned | Plan 3 |
-| Telephony-grade STT evaluation (8 kHz, noise, code-mixed speech, digit accuracy) | Planned | Plan 3 |
-| Cost dashboards and cost estimator | Planned | Plan 4 |
+| Conversation runtime and agent handoff | Built | Per-turn `create_agent`, hub-and-spoke `transfer_to` handoff with a voice change, usage ledger, reasoning kept out of speech and history |
+| Voice calls over WebSocket | Built | First-message auth, server-side Silero VAD, Sarvam realtime STT with live partial transcripts, streamed TTS, barge-in, call limits. Fake-audio tests only so far |
+| Talk to an agent (browser) | Built | Picker, microphone capture, live transcript, status line, handoff and latency chips |
+| Conversations | Built | User-scoped history and admin history with latency, usage, handoffs and cost per conversation |
+| Telephony-grade STT evaluation (8 kHz, noise, code-mixed speech, digit accuracy) | Partly | Live check scripts exist; the full evaluation harness is not built |
+| Cost dashboards and cost estimator | Planned | Plan 3. Aggregate views and an estimator calibrated from the ledger |
 | Tools and connectors, telephony/IVR, citations, retention and deletion | Later | Not scheduled |
 
-Plan 1 (admin foundation) is built. Plans 2 to 4 are planned. Details are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+Plans 1 and 2 are built on this branch. Plan 3 is planned. Details are in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
 ## Design highlights
 
-- **Hub-and-spoke handoff (planned).** The orchestrator transfers to a department agent through a platform tool. The incoming agent opens by confirming what it received ("As per the info I received… am I correct?"). This is a platform rule that admins cannot edit out.
+- **Hub-and-spoke handoff.** The orchestrator transfers to a department agent through a platform tool. The incoming agent opens by confirming what it received ("As per the info I received… am I correct?"). This is a platform rule that admins cannot edit out.
 - **Measured latency, not advertised latency.** The headline metric is the response gap: the time from the caller stopping speaking to the first audio byte. It is reported as p90 against a 1 s budget, because a longer pause on a phone line reads as a dropped call.
-- **Reasoning is never spoken (planned).** Reasoning text will feed neither TTS nor stored history. Reasoning tokens are still counted and billed at the output rate.
+- **Reasoning is never spoken.** Reasoning text feeds neither TTS nor stored history. Reasoning tokens are still counted and billed at the output rate.
 - **Computed costs.** Sarvam has no usage or pricing API. Costs are rupee amounts computed from measured units and a pinned price row, and the UI labels them as computed.
 - **One deployment per client.** Admins see all apps and agents. End-user data is filtered by user.
-- **Digit safety for voice (planned).** Agents will read back digit sequences such as account numbers and confirm them before acting.
+- **Digit safety for voice.** Agents read back digit sequences such as account numbers and confirm them before acting. This is a platform prompt rule, not a code check.
 
 ## Architecture
-
-Solid lines are built. Dashed lines and grey nodes are planned.
 
 ```mermaid
 flowchart LR
     Admin["Admin web UI<br/>React, MUI, Redux Toolkit"]
-    Caller["End-user voice page"]:::planned
+    Caller["Talk page (browser)<br/>mic capture, PCM player"]
 
     subgraph Backend["FastAPI backend"]
-        API["REST /api/v1<br/>auth, users, admin"]
-        Services["Services<br/>prompt, prices, latency, model catalog"]
+        API["REST /api/v1<br/>auth, users, admin, conversations"]
+        Services["Services<br/>prompt, prices, latency, model catalog, ledger"]
         Probe["Latency probe<br/>streamed ChatSarvam"]
-        WS["WebSocket voice endpoint"]:::planned
-        VAD["Server-side VAD"]:::planned
-        Runtime["Conversation runtime<br/>orchestrator, handoff"]:::planned
+        WS["WebSocket /api/v1/ws/conversations"]
+        VAD["Server-side VAD<br/>Silero"]
+        Runtime["Call session and turn pipeline<br/>orchestrator, handoff"]
     end
 
     PG[("Postgres 17")]
@@ -76,8 +76,8 @@ flowchart LR
     subgraph Sarvam["Sarvam AI"]
         Catalog["Model catalog<br/>/v2/models"]
         Chat["Chat LLM<br/>sarvam-105b and others"]
-        STT["Realtime STT<br/>saaras"]:::planned
-        TTS["TTS<br/>bulbul:v4-flash"]:::planned
+        STT["Realtime STT<br/>saaras"]
+        TTS["TTS<br/>bulbul:v4-flash"]
     end
 
     Admin -->|JSON| API
@@ -87,16 +87,15 @@ flowchart LR
     Services --> Probe --> Chat
     API -->|request traces| LF
 
-    Caller -.->|mic audio frames| WS
-    WS -.-> VAD -.->|speech only| STT
-    WS -.-> Runtime -.-> Chat
-    Runtime -.-> TTS -.->|audio| WS
-    Runtime -.->|turn traces| LF
-
-    classDef planned fill:#f4f4f4,stroke:#999,stroke-dasharray:5 5,color:#666
+    Caller -->|mic audio frames| WS
+    WS --> VAD -->|speech only| STT
+    WS --> Runtime --> Chat
+    Runtime --> TTS -->|audio| WS
+    Runtime -->|turn traces| LF
+    Runtime --> PG
 ```
 
-Layering is `api → services → repositories → models`. The API never touches the database directly. The app is built by a `create_app()` factory.
+Layering is `api → services → repositories → models`. The API never touches the database directly. The app is built by a `create_app()` factory. Voice calls run in `runtime/` and `voice/`, outside the request path, and the WebSocket is the only transport for audio.
 
 ## Quickstart
 
@@ -129,6 +128,15 @@ Ctrl-C stops both servers. Use `bash scripts/dev.sh --no-web` to start only Post
 
 Open http://localhost:5173 and sign in with the admin account. API docs are at http://localhost:8000/docs.
 
+### Talk to an agent
+
+1. Create an app, add agents, and set one of them as the orchestrator (the app is not ready to call until it has one).
+2. Open **Talk to an agent** in the sidebar (`/talk`), pick the app, and allow microphone access.
+3. Start the call. The orchestrator greets the caller, and the transcript fills in live. Handoffs and latency chips appear as they happen.
+4. Finished calls are listed under **Conversations**, with the turns, handoffs, usage, computed cost and response gaps.
+
+Calls need a Sarvam key (`SARVAM_API_KEY`). To try the flow with no key, set `VOICE_PROVIDERS=stub` in `.env`. The stub gives fixed transcripts and silent audio, so the flow works but the speech is not real.
+
 ### Manual steps
 
 These are the same steps the script runs, if you prefer to run them yourself.
@@ -153,7 +161,7 @@ npm run dev                               # http://localhost:5173, proxies /api 
 
 ## Measured, not advertised
 
-The latency probe (`POST /api/v1/admin/latency/probe`) sends streamed requests to a chosen model, sequentially, one probe at a time per process. It records time to first token (TTFT), total time and whether the run produced content. Results are stored as samples and summarised as p50, p90 and p95. The dashboard flags only the end-to-end (`e2e`) stage when its p90 is over `RESPONSE_GAP_BUDGET_MS` (default 1000 ms). The end-to-end response gap is the number the product is judged on, and it is still to be measured once voice exists.
+The latency probe (`POST /api/v1/admin/latency/probe`) sends streamed requests to a chosen model, sequentially, one probe at a time per process. It records time to first token (TTFT), total time and whether the run produced content. Results are stored as samples and summarised as p50, p90 and p95. The dashboard flags only the end-to-end (`e2e`) stage when its p90 is over `RESPONSE_GAP_BUDGET_MS` (default 1000 ms). The end-to-end response gap is the number the product is judged on. Voice calls now record it per turn, split into the first reply and later replies, along with an `eos` stage: the wait from the caller's last voiced frame to the end-of-speech decision (the VAD hangover, about 700 ms by default). `eos` samples are recorded on real calls after a fix, but no live call has been checked yet, so there are no measured voice figures in this README.
 
 One live probe run has been verified on a development machine. Streamed usage arrives on a trailing empty-content chunk, so tokens per second are reported:
 
@@ -184,6 +192,14 @@ Settings are read from `.env`, which is copied from `.env.example`. Never commit
 | `LANGFUSE_PUBLIC_KEY` | empty | Empty disables tracing |
 | `LANGFUSE_SECRET_KEY` | empty | Empty disables tracing. Secret |
 | `RESPONSE_GAP_BUDGET_MS` | `1000` | p90 response gap above this is flagged over budget |
+| `VOICE_PROVIDERS` | `sarvam` | `sarvam` for real STT and TTS, or `stub` for offline fake providers |
+| `VAD_HANGOVER_MS` | `700` | Silence after speech before the caller's turn is closed. Lower cuts callers off; higher adds to the response gap |
+| `BARGE_IN_MIN_SPEECH_MS` | `300` | Speech shorter than this while the agent talks is treated as echo, not barge-in |
+| `VOICE_MAX_CALL_S` | `900` | Calls end after this many seconds |
+| `VOICE_IDLE_TIMEOUT_S` | `60` | Calls end after this long with no caller speech |
+| `VOICE_MAX_CONCURRENT_CALLS` | `5` | Concurrent calls per process |
+| `VOICE_AUTH_TIMEOUT_S` | `5` | Time allowed to send the first auth message on the socket |
+| `WS_ALLOWED_ORIGINS` | local dev origins | Browser origins allowed to open the voice socket. Set this in production |
 
 ## API overview
 
@@ -211,6 +227,10 @@ Routes are under `/api/v1`, except `/health` at the root. Admin routes require a
 | POST | `/admin/latency/probe` | Run a latency probe against one or more models | Admin |
 | GET | `/admin/latency` | p50, p90 and p95 statistics | Admin |
 | GET | `/admin/latency/series` | Latency samples over time | Admin |
+| GET | `/admin/voices` | Speakers for a voice model and language | Admin |
+| GET | `/admin/conversations`, `/admin/conversations/{id}` | All conversations, with turns and cost | Admin |
+| GET | `/conversations`, `/conversations/{id}` | Your own conversations | Signed in |
+| WS | `/api/v1/ws/conversations` | Voice call: first-message auth, then audio in and events out | Signed in |
 | GET | `/health` | Liveness and database check | Public |
 
 ## Project layout
@@ -219,7 +239,9 @@ Routes are under `/api/v1`, except `/health` at the root. Admin routes require a
 src/vap/
   api/           FastAPI app wiring, deps, middleware
     v1/          routers: auth, users, admin_* (one module per resource)
-  core/          settings, logging, security, tracing, Sarvam language table
+  core/          settings, logging, security, tracing, retry, Sarvam language and voice tables
+  runtime/       voice call session, turn pipeline, LLM turn, handoff and tools, turn store
+  voice/         STT and TTS protocols, Sarvam adapters, VAD gate, sentence chunker, stubs
   db/            async engine and session factory
   models/        SQLModel tables (user, app, agent, price, latency_sample, ...)
   schemas/       strict pydantic payloads (StrictModel base)
@@ -239,7 +261,7 @@ docs/superpowers/
   specs/         design spec
   plans/         implementation plans (plan 1 of 4)
 doc/feature/     OKF concept bundle describing each module
-scripts/         dev.sh, test.sh, smoke.py, check_line_cap.sh (see scripts/README.md)
+scripts/         dev.sh, test.sh, smoke.py, check_line_cap.sh, live/ (opt-in live checks)
 ```
 
 ## UI
@@ -269,7 +291,7 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='<printed by dev.sh>' uv run python
 
 `smoke.py` also reads `BASE_URL` (default `http://localhost:8000`). It creates a temporary app, agents and template, checks the orchestrator switch, prompt preview, model list and prices, and checks that a non-admin user gets 403 on admin routes. It then deactivates what it created. Set `SMOKE_LIVE_PROBE=1` to add a live latency probe, which needs `SARVAM_API_KEY` on the server. `make smoke` runs the same script.
 
-The web suite has 88 tests at the time of writing (vitest, all passing). The backend suite runs on in-memory SQLite, so Postgres is needed only to run the app itself.
+At the time of writing the backend suite has 822 pytest tests and the web suite has 209 vitest tests, all passing. The backend suite runs on in-memory SQLite, so Postgres is needed only to run the app itself. The voice tests use fake audio; `scripts/live/` holds the opt-in live checks, which spend provider credits and need `VAP_LIVE=1`.
 
 ## Security notes
 
@@ -277,23 +299,29 @@ The web suite has 88 tests at the time of writing (vitest, all passing). The bac
 - **Registration is gated by `ALLOW_REGISTRATION`.** It defaults to on in `dev` and off in `prod`. When on, `POST /auth/register` creates non-admin users without review.
 - **Set a real `JWT_SECRET`.** The app refuses secrets shorter than 32 characters and any containing `change-me`. `.env.example` leaves it blank; `scripts/dev.sh` generates one and sets `.env` to mode 600.
 - **Tokens live in browser localStorage.** This is a deliberate trade-off for an internal admin tool. It means any script running in the admin page could read them, so do not serve the UI on untrusted origins.
+- **Voice socket origin check.** The WebSocket accepts only origins in `WS_ALLOWED_ORIGINS`. Any signed-in user can start a call with any active app.
 - **Rate limiting is minimal.** `/auth/login` and `/auth/register` allow 10 requests a minute per IP, kept in process memory. It does not cover the probe endpoint, resets on restart, and sees only the proxy's IP behind a reverse proxy.
 - **Prod serves no `/docs`, `/redoc` or `/openapi.json`.**
 - Secrets are not written to config JSON, logs or API responses. Probe errors are logged by exception class only.
 
 ## Known limits
 
+- Voice has never been run with a real microphone. `scripts/live/check_ws_call.py` has not been run live, and no `eos` figures exist from real calls yet.
 - The `sarvam-105b` and `sarvam-105b-conversations` introductory price ends on 2026-12-31. After that the model picker shows "price unknown" until you add the new price on the Prices page. No successor price is seeded.
-- Rate limiting is per process and in memory (see Security notes).
-- Deploy behind a reverse proxy with `uvicorn vap.main:create_app --factory --ws-max-size 16000 --proxy-headers --forwarded-allow-ips=<proxy ip>`. Without it every request appears to come from the proxy's IP and shares one rate-limit bucket. List only your proxy's IP, never `*`, or clients can spoof their address.
+- No echo cancellation beyond the browser's. On a speaker, the agent can hear itself; barge-in relies on the minimum speech length.
+- Any signed-in user can start a call with any active app. There is no per-user grant yet.
+- Rate limits and the concurrent-call cap are per process and in memory (see Security notes). Running more than one worker multiplies them.
+- Set `WS_ALLOWED_ORIGINS` in production. The default allows only local dev origins.
+- The end-of-speech wait (`VAD_HANGOVER_MS`, about 700 ms) is a setting. It trades cut-offs against the response gap.
+- Rate limiting is per process and in memory (see Security notes). Deploy behind a reverse proxy with `uvicorn vap.main:create_app --factory --ws-max-size 16000 --proxy-headers --forwarded-allow-ips=<proxy ip>`. Without it every request appears to come from the proxy's IP and shares one rate-limit bucket. List only your proxy's IP, never `*`, or clients can spoof their address.
 
 ## Roadmap
 
 1. **Admin foundation** (built). Apps, agents, templates, prices, model catalog, prompt token meter, latency probes and the admin UI. Plan: [`docs/superpowers/plans/2026-12-06-admin-foundation.md`](docs/superpowers/plans/2026-12-06-admin-foundation.md)
-2. **Conversation runtime** (planned). Per-turn agent execution with LangChain `create_agent`, hub-and-spoke handoff to department agents, usage ledger, text streaming, tool-call limits.
-3. **Voice** (planned). WebSocket audio, server-side VAD, realtime STT with live partial transcripts, streamed TTS, barge-in, and telephony-grade STT evaluation.
+2. **Conversation runtime and voice** (built, not live-verified). Per-turn agent execution with LangChain `create_agent`, hub-and-spoke handoff, usage ledger, WebSocket audio, server-side VAD, realtime STT with partial transcripts, streamed TTS, barge-in, and the browser talk page.
+3. **Telephony-grade STT evaluation** (planned). Full harness: 8 kHz μ-law degradation, noise, code-mixed speech, WER and digit accuracy.
 4. **Dashboards and estimator** (planned). Cost, token and latency views per conversation, agent, app and day. A cost estimator calibrated from real usage.
-5. **Later.** Tools and connectors, telephony and IVR, citations, rate limits, retention and deletion.
+5. **Later.** Tools and connectors, telephony and IVR, citations, shared rate limits, retention and deletion.
 
 Design spec: [`docs/superpowers/specs/2026-12-06-voice-agent-builder-design.md`](docs/superpowers/specs/2026-12-06-voice-agent-builder-design.md)
 Architecture notes and open decisions: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
