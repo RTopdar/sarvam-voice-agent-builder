@@ -6,6 +6,8 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 
+from vap.models.agent import Agent
+from vap.models.app import App
 from vap.models.conversation import AgentRun, Conversation, Message
 from vap.models.ledger import HandoffEvent, ToolCall, UsageEvent
 
@@ -75,3 +77,27 @@ async def turn_bundle(session: AsyncSession, conversation_id: UUID) -> TurnBundl
 async def count_tool_calls(session: AsyncSession, conversation_id: UUID) -> int:
     query = select(func.count()).select_from(ToolCall).where(col(ToolCall.conversation_id) == conversation_id)
     return (await session.execute(query)).scalar_one()
+
+
+async def turn_counts(session: AsyncSession, conversation_ids: Sequence[UUID]) -> dict[UUID, int]:
+    query = (
+        select(AgentRun.conversation_id, func.count())
+        .where(col(AgentRun.conversation_id).in_(conversation_ids))
+        .group_by(col(AgentRun.conversation_id))
+    )
+    return {cid: n for cid, n in (await session.execute(query)).all()}
+
+
+async def usage_for(session: AsyncSession, conversation_ids: Sequence[UUID]) -> list[UsageEvent]:
+    query = select(UsageEvent).where(col(UsageEvent.conversation_id).in_(conversation_ids))
+    return list((await session.execute(query)).scalars().all())
+
+
+async def app_names(session: AsyncSession, app_ids: Sequence[UUID]) -> dict[UUID, str]:
+    query = select(App.id, App.name).where(col(App.id).in_(app_ids))
+    return {i: name for i, name in (await session.execute(query)).all()}
+
+
+async def agent_names(session: AsyncSession, agent_ids: Sequence[UUID]) -> dict[UUID, str]:
+    query = select(Agent.id, Agent.name).where(col(Agent.id).in_(agent_ids))
+    return {i: name for i, name in (await session.execute(query)).all()}

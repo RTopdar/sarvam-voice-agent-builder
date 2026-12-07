@@ -78,6 +78,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [runtime_pipeline](/doc/feature/runtime_pipeline.md) — per-turn pipeline: LLM to TTS, handoff, ledger, latency, tracing
 - [runtime_call_session](/doc/feature/runtime_call_session.md) — call lifecycle: greeting, barge-in, max-duration and idle limits
 - [api_ws_conversations](/doc/feature/api_ws_conversations.md) — voice WebSocket: first-message auth, close codes, call limits
+- [api_conversations](/doc/feature/api_conversations.md) — conversation history read API, user and admin
 - [service_ledger](/doc/feature/service_ledger.md) — INR cost computation and usage ledger
 - [service_latency_probe](/doc/feature/service_latency_probe.md) — streamed TTFT probes
 - [api_deps](/doc/feature/api_deps.md) — session, settings, current user
