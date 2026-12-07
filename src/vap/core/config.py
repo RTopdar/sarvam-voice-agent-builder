@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     vad_hangover_ms: int = Field(default=700, gt=0)
     vad_min_speech_ms: int = Field(default=120, gt=0)
 
+    voice_max_call_s: int = Field(default=900, gt=0)
+    voice_idle_timeout_s: int = Field(default=60, gt=0)  # no caller speech
+    barge_in_min_speech_ms: int = Field(default=300, gt=0)  # shorter than this reads as echo or a cough
+
     langfuse_host: str = "http://localhost:3000"
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None

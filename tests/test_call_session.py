@@ -1,0 +1,241 @@
+import asyncio
+from collections.abc import Callable
+from dataclasses import replace
+
+from sqlmodel import col, select
+from tests.fakes.chat import content, usage
+from tests.fakes.pipeline import SpyChat, make_rig
+
+from vap.core.config import get_settings
+from vap.models import Conversation, Message, UsageEvent
+from vap.models.enums import Stage
+from vap.runtime.call_session import CallSession
+from vap.runtime.events import AudioStart, AudioStop, CallEnded, ErrorEv, Ready, TranscriptFinal, TurnDone
+from vap.voice.audio_in import AudioIn
+from vap.voice.protocols import SttConfig, SttSession
+from vap.voice.stubs import StubStt
+from vap.voice.vad import FRAME_BYTES, VadConfig, VadGate
+
+VAD = VadConfig(threshold=0.5, preroll_ms=400, hangover_ms=700, min_speech_ms=120)
+FRAME_S = 0.032
+HELLO = [[content("Hello there."), content(" How can I help?"), usage(10, 8)]]
+TWO_SENTENCES = [[content("One. Two")]]  # then the model hangs: the turn stays running
+
+
+class HangChat(SpyChat):
+    async def _astream(self, *a, **kw):  # type: ignore[no-untyped-def]
+        async for chunk in super()._astream(*a, **kw):
+            yield chunk
+        await asyncio.Event().wait()
+
+
+class FailingStt(StubStt):
+    async def begin_utterance(self) -> None:
+        raise ConnectionError("down")
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Call:
+    """A CallSession over stub providers; `voice` is the scripted per-frame speech flag."""
+
+    def __init__(self, rig, session_factory, stt_cls=StubStt, **settings) -> None:  # type: ignore[no-untyped-def]
+        self.rig, self.sent, self.frame = rig, [], 0
+        self.voiced: Callable[[int], bool] = lambda _i: False
+        rig.clock = self.clock = Clock()
+
+        async def stt(cfg: SttConfig) -> SttSession:
+            return stt_cls(cfg)
+
+        gate = VadGate(VAD, lambda _f: 1.0 if self.voiced(self.frame) else 0.0)
+        ai = AudioIn(gate, stt, SttConfig("en-IN"), clock=self.clock)
+        deps = replace(rig.deps(), settings=get_settings().model_copy(update=settings))
+
+        self.changed = asyncio.Event()
+
+        async def send(ev) -> None:  # type: ignore[no-untyped-def]
+            self.sent.append(ev)
+            self.changed.set()
+
+        self.session = CallSession(deps, rig.state(), ai, send)
+
+    async def speak(self, frames: int, tick: float = FRAME_S) -> None:
+        for _ in range(frames):
+            await self.session.on_audio(bytes(FRAME_BYTES))
+            self.frame += 1
+            self.clock.now += tick
+
+    def talk(self, start: int, frames: int) -> None:
+        self.voiced = lambda i: start <= i < start + frames
+
+    async def until(self, pred: Callable[[], bool]) -> None:
+        async with asyncio.timeout(3):
+            while not pred():
+                self.changed.clear()
+                await self.changed.wait()
+
+    def kinds(self, t: type) -> list:
+        return [e for e in self.sent if isinstance(e, t)]
+
+
+async def test_start_sends_ready_then_greeting_audio(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    assert isinstance(call.sent[0], Ready) and call.sent[0].max_call_s == 900
+    assert any(isinstance(e, bytes) for e in call.sent[1:])
+    await call.session.end("client_end")
+
+
+async def test_final_transcript_starts_turn(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.sent.clear()
+    call.clock.now += 60  # greeting playback is over
+    call.talk(0, 12)
+    await call.speak(50)
+    await call.until(lambda: any(isinstance(e, AudioStop) for e in call.sent))
+    assert [e.reason for e in call.kinds(AudioStop)] == ["done"]
+    assert [e.text for e in call.kinds(TranscriptFinal)] == ["stub transcript"]
+    assert any(isinstance(e, bytes) for e in call.sent)
+    await call.session.wait_turn()
+    await call.session.end("client_end")
+    async with session_factory() as s:
+        users = (await s.execute(select(Message).where(col(Message.role) == "user"))).scalars().all()
+    assert [m.content for m in users] == ["stub transcript"]
+
+
+async def _barge_in_call(session_factory, **settings) -> Call:  # type: ignore[no-untyped-def]
+    rig = await make_rig(session_factory, TWO_SENTENCES, HELLO)
+    rig.chats["front"] = HangChat(script=TWO_SENTENCES)
+    call = Call(rig, session_factory, **settings)
+    await call.session.start()
+    await call.until(lambda: any(isinstance(e, bytes) for e in call.sent))
+    call.talk(0, 40)
+    return call
+
+
+async def test_barge_in_cancels_turn_and_sends_audio_stop(session_factory) -> None:
+    call = await _barge_in_call(session_factory)
+    await call.speak(12)
+    await call.until(lambda: bool(call.kinds(AudioStop)))
+    stop = call.kinds(AudioStop)[0]
+    assert stop.reason == "barge_in" and call.sent[-1] is stop
+    assert not call.kinds(CallEnded)
+    await call.session.end("client_end")
+
+
+async def test_no_audio_yielded_after_cancel(session_factory) -> None:
+    call = await _barge_in_call(session_factory)
+    await call.speak(12)
+    await call.until(lambda: bool(call.kinds(AudioStop)))
+    await asyncio.sleep(0.05)
+    after = call.sent[call.sent.index(call.kinds(AudioStop)[0]) + 1 :]
+    assert not [e for e in after if isinstance(e, bytes | AudioStart | TurnDone)]
+    assert call.session.turn_running is False
+    await call.session.end("client_end")
+
+
+async def test_barge_in_persists_truncated_interrupted_message(session_factory) -> None:
+    call = await _barge_in_call(session_factory)
+    await call.speak(12)
+    await call.until(lambda: bool(call.kinds(AudioStop)))
+    await call.session.end("client_end")
+    async with session_factory() as s:
+        msgs = (await s.execute(select(Message).where(col(Message.role) == "assistant"))).scalars().all()
+    assert [(m.content, m.interrupted) for m in msgs] == [("One.", True)]
+
+
+async def test_cancelled_turn_records_llm_usage_once_estimated(session_factory) -> None:
+    call = await _barge_in_call(session_factory)
+    await call.speak(12)
+    await call.until(lambda: bool(call.kinds(AudioStop)))
+    await call.session.end("client_end")
+    async with session_factory() as s:
+        rows = (await s.execute(select(UsageEvent).where(col(UsageEvent.stage) == Stage.llm))).scalars().all()
+    assert len(rows) == 1 and rows[0].estimated is True
+
+
+async def test_barge_in_during_client_playback_after_turn_finished(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    assert call.session.turn_running is False
+    call.talk(0, 40)
+    await call.speak(12, tick=0)  # the greeting is still playing on the client
+    await call.until(lambda: any(e.reason == "barge_in" for e in call.kinds(AudioStop)))
+    await call.session.end("client_end")
+
+
+async def test_playback_over_means_no_barge_in(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.clock.now += 60  # the client finished playing long ago
+    call.talk(0, 12)
+    await call.speak(14)
+    assert [e.reason for e in call.kinds(AudioStop)] == ["done"]
+    await call.session.end("client_end")
+
+
+async def test_echo_shorter_than_barge_in_min_does_not_interrupt(session_factory) -> None:
+    call = await _barge_in_call(session_factory)
+    call.talk(0, 6)  # about 190 ms of voice: over the VAD gate, under the 300 ms threshold
+    await call.speak(8)
+    assert not call.kinds(AudioStop) and call.session.turn_running
+    await call.session.end("client_end")
+
+
+async def test_stt_failure_emits_error_and_call_continues(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory, stt_cls=FailingStt)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.talk(0, 12)
+    await call.speak(50)
+    await call.until(lambda: any(isinstance(e, ErrorEv) for e in call.sent))
+    assert call.kinds(ErrorEv)[0].code == "stt_unavailable"
+    assert not call.kinds(CallEnded)
+    await call.session.end("client_end")
+
+
+async def test_max_duration_ends_call(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory, voice_max_call_s=1)
+    await call.session.start()
+    assert await asyncio.wait_for(call.session.wait_closed(), 3) == "max_duration"
+    assert call.kinds(CallEnded)[0].reason == "max_duration"
+
+
+async def test_idle_timeout_ends_call(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory, voice_idle_timeout_s=1)
+    await call.session.start()
+    assert await asyncio.wait_for(call.session.wait_closed(), 3) == "idle"
+
+
+async def test_end_is_idempotent_and_records_duration(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.clock.now += 12.5
+    await call.session.end("client_end")
+    await call.session.end("idle")
+    assert [e.reason for e in call.kinds(CallEnded)] == ["client_end"]
+    assert await call.session.wait_closed() == "client_end"
+    async with session_factory() as s:
+        conv = (await s.execute(select(Conversation))).scalar_one()
+    assert (conv.ended_reason, conv.duration_ms) == ("client_end", 12500)
+    assert conv.ended_at is not None

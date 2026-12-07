@@ -1,0 +1,183 @@
+"""One voice call: greeting, caller audio to turns, barge-in and call limits; transport-agnostic.
+
+`send` is the only way out, so the WebSocket route and the tests drive the same object.
+"""
+
+import asyncio
+import contextlib
+from collections.abc import Awaitable, Callable
+from contextlib import aclosing
+from datetime import UTC, datetime
+from typing import Literal, cast
+from uuid import UUID
+
+import structlog
+
+from vap.models.enums import TurnKind
+from vap.repositories.conversations import get_any
+from vap.runtime.events import (
+    AudioStart,
+    AudioStop,
+    CallEnded,
+    ErrorEv,
+    Ready,
+    ServerEvent,
+    SpeechEnd,
+    SpeechStart,
+    TranscriptFinal,
+    TranscriptPartial,
+)
+from vap.runtime.pipeline import CallState, TurnDeps, TurnInput, run_turn
+from vap.voice.audio_in import AudioIn, Final, Partial, SpeechBegan, SpeechFinished, SttFailed
+
+log = structlog.get_logger()
+
+Send = Callable[[ServerEvent | bytes], Awaitable[None]]
+MS = 1000
+PCM16_BYTES = 2
+CallReason = Literal["client_end", "max_duration", "idle", "auth_expired", "server_error"]
+
+
+class CallSession:
+    def __init__(self, deps: TurnDeps, state: CallState, audio_in: AudioIn, send: Send) -> None:
+        self._deps, self._state, self._audio_in, self._send = deps, state, audio_in, send
+        self._clock = deps.clock
+        self._turn: asyncio.Task[None] | None = None
+        self._turn_id: UUID | None = None
+        self._playing_until = 0.0
+        self._billed_ms = 0
+        self._speech_end_at = 0.0
+        self._background: list[asyncio.Task[None]] = []
+        self._heard = asyncio.Event()
+        self._reason: str | None = None
+        self._closed: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+
+    @property
+    def turn_running(self) -> bool:
+        return self._turn is not None and not self._turn.done()
+
+    async def start(self) -> None:
+        s = self._deps.settings
+        await self._send(Ready(
+            conversation_id=self._state.conversation_id, output_sample_rate=s.tts_sample_rate,
+            max_call_s=s.voice_max_call_s,
+        ))  # fmt: skip
+        self._background = [
+            asyncio.create_task(self._read_events()),
+            asyncio.create_task(self._watch_max()),
+            asyncio.create_task(self._watch_idle()),
+        ]
+        self._start_turn(TurnInput(None, TurnKind.greeting, None, None, None, None, 0))
+
+    async def on_audio(self, pcm: bytes) -> None:
+        if self._reason is not None:
+            return
+        await self._audio_in.push(pcm)
+        playing = self.turn_running or self._clock() < self._playing_until
+        if playing and self._audio_in.speech_ms >= self._deps.settings.barge_in_min_speech_ms:
+            await self._interrupt()
+
+    async def wait_turn(self) -> None:
+        if self._turn is not None:
+            await asyncio.wait([self._turn])
+
+    async def wait_closed(self) -> str:
+        return await asyncio.shield(self._closed)
+
+    async def end(self, reason: str) -> None:
+        if self._reason is not None:
+            return
+        self._reason = reason
+        me = asyncio.current_task()
+        for task in self._background:
+            if task is not me:
+                task.cancel()
+        await self._cancel_turn()  # run_turn persists the cut-off turn itself
+        await self._audio_in.close()
+        await self._record_end(reason)
+        await self._send(CallEnded(reason=cast("CallReason", reason)))
+        self._closed.set_result(reason)
+
+    async def _record_end(self, reason: str) -> None:
+        try:
+            async with self._deps.session_factory() as db:
+                conv = await get_any(db, self._state.conversation_id)
+                if conv is not None:
+                    conv.ended_at, conv.ended_reason = datetime.now(UTC), reason
+                    began = self._state.session_start_at
+                    conv.duration_ms = None if began is None else int((self._clock() - began) * MS)
+                    db.add(conv)
+                    await db.commit()
+        except Exception as exc:  # noqa: BLE001  # the call is over either way
+            log.error("call.record_end_failed", error=type(exc).__name__)
+
+    def _start_turn(self, inp: TurnInput) -> None:
+        self._turn = asyncio.create_task(self._run_turn(inp))
+
+    async def _run_turn(self, inp: TurnInput) -> None:
+        rate = self._deps.settings.tts_sample_rate
+        async with aclosing(run_turn(self._deps, self._state, inp)) as events:
+            async for ev in events:
+                if isinstance(ev, bytes):
+                    now = self._clock()
+                    self._playing_until = max(self._playing_until, now) + len(ev) / PCM16_BYTES / rate
+                elif isinstance(ev, AudioStart):
+                    self._turn_id = ev.turn_id
+                await self._send(ev)
+
+    async def _cancel_turn(self) -> None:
+        task = self._turn
+        if task is not None and not task.done():
+            task.cancel()
+        if task is not None:
+            await asyncio.wait([task])
+
+    async def _interrupt(self) -> None:
+        await self._cancel_turn()
+        self._playing_until = 0.0
+        if self._turn_id is not None:
+            await self._send(AudioStop(turn_id=self._turn_id, reason="barge_in"))
+
+    async def _read_events(self) -> None:
+        async for ev in self._audio_in.events():
+            match ev:
+                case SpeechBegan():
+                    self._heard.set()
+                    await self._send(SpeechStart())
+                case SpeechFinished():
+                    self._speech_end_at = self._clock() - (ev.at_ms - ev.last_voice_ms) / MS
+                    await self._send(SpeechEnd())
+                case Partial():
+                    await self._send(TranscriptPartial(utterance_id=ev.utterance_id, text=ev.text))
+                case Final():
+                    await self._on_final(ev)
+                case SttFailed():
+                    await self._send(ErrorEv(code="stt_unavailable", message="Speech recognition failed"))
+
+    async def _on_final(self, ev: Final) -> None:
+        await self._send(TranscriptFinal(utterance_id=ev.utterance_id, text=ev.text, language=ev.language))
+        if self.turn_running or self._clock() < self._playing_until:
+            await self._interrupt()  # a full utterance always takes the floor
+        forwarded = self._audio_in.forwarded_ms
+        inp = TurnInput(
+            ev.text, TurnKind.caller, ev.utterance_id, self._speech_end_at, None, ev.eos_to_final_ms,
+            forwarded - self._billed_ms,
+        )  # fmt: skip
+        self._billed_ms = forwarded
+        self._start_turn(inp)
+
+    async def _watch_max(self) -> None:
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(self._deps.settings.voice_max_call_s):
+                await asyncio.Event().wait()
+        await self.end("max_duration")
+
+    async def _watch_idle(self) -> None:
+        while True:
+            try:
+                async with asyncio.timeout(self._deps.settings.voice_idle_timeout_s):
+                    await self._heard.wait()
+            except TimeoutError:
+                await self.end("idle")
+                return
+            self._heard.clear()
