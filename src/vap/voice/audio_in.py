@@ -38,7 +38,7 @@ class Final:
     utterance_id: int
     text: str
     language: str | None
-    eos_to_final_ms: int
+    eos_to_final_ms: int | None
 
 
 @dataclass(frozen=True)
@@ -69,6 +69,8 @@ class AudioIn:
         self._stopping = False
         self._forwarded_bytes = 0
         self._billed: float | None = None
+        self._begins = 0
+        self._eos_at: dict[int, float] = {}  # by utterance id; outlives the next speech start
         self._reset_utterance()
 
     def _reset_utterance(self) -> None:
@@ -76,7 +78,6 @@ class AudioIn:
         self._utt: list[bytes] = []
         self._open = self._ending = self._begun = self._end_sent = False
         self._sent = self._retries = 0
-        self._eos_at = 0.0
 
     @property
     def forwarded_ms(self) -> int:
@@ -165,6 +166,7 @@ class AudioIn:
         if not self._begun:
             session = await self._session_ready()
             await session.begin_utterance()
+            self._begins += 1
             self._begun, self._sent, self._end_sent = True, 0, False
         session = self._session
         assert session is not None  # noqa: S101 - set by _session_ready
@@ -174,13 +176,17 @@ class AudioIn:
             await session.send_audio(chunk)
             self._forwarded_bytes += len(chunk)
         if self._begun and self._ending and not self._end_sent:
-            self._end_sent, self._eos_at = True, self._clock()
+            self._end_sent = True
+            # a session numbers its utterances from 0, one per successful begin_utterance
+            self._eos_at[self._begins - 1] = self._clock()
             await session.end_utterance()
 
     async def _session_ready(self) -> SttSession:
         if self._session is None or self._session.closed:
             await self._drop_session()
             self._session = await self._factory(self._cfg)
+            self._begins = 0
+            self._eos_at.clear()
             self._reader = asyncio.create_task(self._read(self._session))
         return self._session
 
@@ -201,7 +207,8 @@ class AudioIn:
                     await self._on_closed(ev)
 
     def _on_final(self, ev: SttFinal) -> None:
-        eos_ms = max(0, round((self._clock() - self._eos_at) * 1000))
+        eos_at = self._eos_at.pop(ev.utterance_id, None)
+        eos_ms = None if eos_at is None else max(0, round((self._clock() - eos_at) * 1000))
         if self._end_sent:
             self._reset_utterance()
         if not ev.text.strip():

@@ -201,3 +201,22 @@ async def test_partials_pass_through() -> None:
     await h.feed(60)
     evs = await h.finish()
     assert any(isinstance(e, Partial) for e in evs)
+
+
+async def test_late_final_is_timed_from_its_own_end_of_speech() -> None:
+    class Held(RecStt):
+        async def end_utterance(self) -> None:
+            self.calls.append(("end", b""))
+
+    h = Harness(Held, pattern=lambda i: 10 <= i < 20 or 60 <= i < 70)
+    h.now[0] = 100.0
+    await h.feed(50)
+    await h.ai.drain()  # first utterance ended at 100.0, no final yet
+    h.now[0] = 100.2
+    await h.feed(15, start=50)  # the caller speaks again
+    await h.ai.drain()
+    h.now[0] = 100.3
+    h.sessions[0]._queue.put_nowait(SttFinal(0, "one", None))  # noqa: SLF001
+    await asyncio.sleep(0.01)
+    evs = await h.finish()
+    assert [e.eos_to_final_ms for e in evs if isinstance(e, Final)] == [300]
