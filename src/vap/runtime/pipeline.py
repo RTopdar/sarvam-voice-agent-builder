@@ -1,0 +1,321 @@
+"""Transport-agnostic turn pipeline: one async generator per turn, the WebSocket is only an adapter.
+
+Order: AudioStart, deltas interleaved with audio, [HandoffEv, announcement audio in the outgoing voice,
+incoming agent run], AudioStop, TurnDone. Cancelling the consumer (barge-in) persists what was
+heard and settles the ledger with an estimate for the LLM call that never got its usage chunk.
+"""
+
+import asyncio
+import contextlib
+import time
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from contextlib import aclosing
+from dataclasses import dataclass, field
+from typing import cast
+from uuid import UUID
+
+import structlog
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from vap.core.config import Settings
+from vap.core.constants import APOLOGY_TEXT, FALLBACK_TEXT
+from vap.models import Agent
+from vap.repositories.agents import list_agents
+from vap.repositories.conversations import recent_messages
+from vap.runtime.events import (
+    AgentRef,
+    AgentTextDelta,
+    AudioStart,
+    AudioStop,
+    ErrorEv,
+    HandoffEv,
+    ServerEvent,
+    TurnDone,
+)
+from vap.runtime.handoff import allowed_targets, tools_for_turn
+from vap.runtime.llm_turn import ContentDelta, HandoffRequested, LlmEvent, build_agent, stream_llm_turn
+from vap.runtime.tools import ToolCtx
+from vap.runtime.tracing import CallTracer, TurnSpan
+from vap.runtime.turn_store import (
+    CallState,
+    HandoffRecord,
+    Segment,
+    TurnInput,
+    TurnResult,
+    close_turn,
+    open_turn,
+    turn_latency,
+    usage_items,
+)
+from vap.services.ledger_service import sum_cost
+from vap.services.prompt_service import count_tokens
+from vap.services.runtime_prompt import GREETING_CUE, HandoffBriefing, build_system_prompt, history_messages
+from vap.voice.chunker import SentenceChunker
+from vap.voice.protocols import TtsAudio, TtsFactory, TtsSession, tts_config_for
+from vap.voice.stubs import ChatModelFactory
+
+__all__ = ["CallState", "TurnDeps", "TurnInput", "run_turn"]
+
+log = structlog.get_logger()
+MS = 1000
+BRIEFING_LINES = 2  # recent caller lines the incoming agent sees
+
+
+@dataclass
+class TurnDeps:
+    session_factory: async_sessionmaker[AsyncSession]
+    settings: Settings
+    chat_factory: ChatModelFactory
+    tts_factory: TtsFactory
+    tracer: CallTracer
+    clock: Callable[[], float] = time.monotonic
+
+
+@dataclass
+class _Audio:
+    index: int  # sentence number within the segment
+    pcm: bytes
+
+
+@dataclass
+class _Flow:
+    sent: int = 0  # sentences handed to TTS
+    done: int = 0  # sentences TTS finished
+    llm_over: bool = False
+    ended: bool = False
+    tts_dead: bool = False
+
+
+async def _lines(text: str) -> AsyncIterator[LlmEvent]:
+    yield ContentDelta(text)
+
+
+@dataclass
+class _Turn:
+    deps: TurnDeps
+    state: CallState
+    inp: TurnInput
+    turn_id: UUID
+    tts: TtsSession
+    span: TurnSpan
+    result: TurnResult
+    roster: list[Agent]
+    history: list[BaseMessage]
+    first_audio_at: float | None = field(default=None, init=False)
+
+    def _first_audio(self) -> None:
+        if self.first_audio_at is not None:
+            return
+        now = self.first_audio_at = self.deps.clock()
+        if self.inp.speech_end_at is not None:
+            self.result.gap_ms = max(int((now - self.inp.speech_end_at) * MS), 0)
+        if self.inp.text is None:
+            self.result.greet_ms = max(int((now - self.state.session_start_at) * MS), 0)
+
+    async def speak(
+        self, seg: Segment, source: AsyncIterator[LlmEvent], emit_text: bool
+    ) -> AsyncIterator[ServerEvent | bytes]:
+        """Run `source` into the chunker and TTS; yield deltas and audio in arrival order."""
+        clock, tts = self.deps.clock, self.tts
+        out: asyncio.Queue[ServerEvent | _Audio | None] = asyncio.Queue()
+        chunker, flow = SentenceChunker(), _Flow()
+
+        def finish() -> None:
+            if not flow.ended and flow.llm_over and (flow.done >= flow.sent or flow.tts_dead):
+                flow.ended = True
+                out.put_nowait(None)
+
+        def tts_failed() -> None:
+            if not flow.tts_dead:
+                flow.tts_dead = True
+                log.warning("turn.tts_failed", turn_id=str(self.turn_id))
+                out.put_nowait(ErrorEv(code="tts_failed", message="Speech synthesis failed"))
+            finish()
+
+        async def say(text: str) -> None:
+            if flow.tts_dead:
+                return
+            seg.first_speak_at = seg.first_speak_at or clock()
+            seg.sentences.append(text)
+            seg.spoken.append(False)
+            flow.sent += 1
+            seg.tts_chars += len(text)
+            try:
+                await tts.speak(text)
+            except Exception:  # noqa: BLE001  # one dead voice must not end the turn
+                tts_failed()
+
+        async def pump_llm() -> None:
+            try:
+                async for ev in source:
+                    if isinstance(ev, ContentDelta):
+                        seg.text += ev.text
+                        if emit_text:
+                            delta = AgentTextDelta(turn_id=self.turn_id, agent_id=seg.agent.id, text=ev.text)
+                            out.put_nowait(delta)
+                        for sentence in chunker.push(ev.text):
+                            await say(sentence)
+                    elif isinstance(ev, HandoffRequested):
+                        seg.handoff = ev
+                    else:
+                        seg.done = ev
+                for sentence in chunker.flush():
+                    await say(sentence)
+                if seg.llm_called and not seg.text.strip() and seg.handoff is None:
+                    cut = seg.done is not None and seg.done.empty_due_to_length
+                    log.warning("turn.empty_answer", turn_id=str(self.turn_id), length_cut=cut)
+                    await say(FALLBACK_TEXT if cut else APOLOGY_TEXT)
+            except Exception as exc:  # noqa: BLE001
+                seg.llm_called = False  # no usage chunk, nothing to bill
+                log.warning("turn.llm_failed", turn_id=str(self.turn_id), error=type(exc).__name__)
+                out.put_nowait(ErrorEv(code="llm_failed", message="The agent could not answer"))
+                await say(APOLOGY_TEXT)
+            flow.llm_over = True
+            finish()
+
+        async def pump_tts() -> None:
+            index = 0
+            try:
+                async for ev in tts.audio():
+                    if isinstance(ev, TtsAudio):
+                        if seg.tts_ttfb_ms is None and seg.first_speak_at is not None:
+                            seg.tts_ttfb_ms = int((clock() - seg.first_speak_at) * MS)
+                        out.put_nowait(_Audio(index, ev.pcm))
+                    else:
+                        index, flow.done = index + 1, flow.done + 1
+                        finish()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("turn.tts_stream_error", error=type(exc).__name__)
+            if not flow.ended:  # the audio stream closed before every sentence was voiced
+                tts_failed()
+
+        tasks = [asyncio.create_task(pump_llm()), asyncio.create_task(pump_tts())]
+        try:
+            while (item := await out.get()) is not None:
+                if not isinstance(item, _Audio):
+                    yield item
+                    continue
+                if item.index < len(seg.spoken):
+                    seg.spoken[item.index] = True
+                self._first_audio()
+                yield item.pcm
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def agent_pass(
+        self, agent: Agent, briefing: HandoffBriefing | None, *, may_hand_off: bool
+    ) -> AsyncIterator[ServerEvent | bytes]:
+        deps, state = self.deps, self.state
+        parts = build_system_prompt(state.app, agent, state.caller, briefing, self.roster)
+        user_text = self.inp.text if self.inp.text is not None else GREETING_CUE
+        messages = [SystemMessage(parts.text), *self.history, HumanMessage(user_text)]
+        seg = Segment(agent, prompt_tokens=sum(count_tokens(str(m.content)) for m in messages))
+        self.result.segments.append(seg)
+        ctx = ToolCtx(
+            conversation_id=state.conversation_id, run_id=self.turn_id, agent_id=agent.id,
+            session_factory=deps.session_factory, conversation_calls_used=0,
+            handoff_count=state.handoff_count, handoff_cap=deps.settings.max_handoffs_per_conversation,
+            from_slug=agent.slug,
+        )  # fmt: skip
+        tools = tools_for_turn(agent, self.roster, handoff_allowed=may_hand_off, extra=[], ctx=ctx)
+        graph = build_agent(deps.chat_factory(agent), tools, deps.settings)
+        stream = cast(AsyncGenerator[LlmEvent, None], stream_llm_turn(graph, messages, deps.clock))
+        async with aclosing(stream) as source:
+            async for item in self.speak(seg, source, emit_text=True):
+                yield item
+        if seg.done:
+            usage = {"input": seg.done.units.input_tokens, "output": seg.done.units.output_tokens}
+            prompt = {"caller": self.inp.text, "history_messages": len(self.history)}
+            self.span.generation(agent.slug, agent.model_name, prompt, seg.text, usage)
+
+    async def hand_off(self, agent: Agent, first: Segment) -> AsyncIterator[ServerEvent | bytes]:
+        request = first.handoff
+        target = allowed_targets(agent, self.roster).get(request.target) if request else None
+        if request is None:
+            return
+        if target is None:
+            log.warning("handoff.unknown_target", turn_id=str(self.turn_id))
+            return
+        state, result = self.state, self.result
+        yield HandoffEv(
+            turn_id=self.turn_id, from_agent=AgentRef(id=agent.id, name=agent.name),
+            to_agent=AgentRef(id=target.id, name=target.name), announcement=request.announcement,
+        )  # fmt: skip
+        line = Segment(agent, llm_called=False)  # the outgoing agent's voice says the announcement
+        result.segments.append(line)
+        async for item in self.speak(line, _lines(request.announcement), emit_text=False):
+            yield item
+        record = HandoffRecord(agent.id, target.id, request.issue_summary, request.announcement)
+        result.handoffs.append(record)
+        state.active_agent_id, state.handoff_count = target.id, state.handoff_count + 1
+        result.active_agent_id, result.handoff_count = target.id, state.handoff_count
+        self.span.event("handoff", {"from": agent.slug, "to": target.slug})
+        language, rate = state.caller.language, self.deps.settings.tts_sample_rate
+        await self.tts.reconfigure(tts_config_for(target, language, rate))  # D-TTS-3
+        said = [m.content for m in self.history if isinstance(m, HumanMessage)]
+        said = [str(c) for c in said] + ([self.inp.text] if self.inp.text else [])
+        briefing = HandoffBriefing(agent.name, request.issue_summary, said[-BRIEFING_LINES:])
+        async for item in self.agent_pass(target, briefing, may_hand_off=False):
+            yield item
+        record.confirmed = "?" in result.segments[-1].text
+        if not record.confirmed:
+            log.warning("handoff.unconfirmed", turn_id=str(self.turn_id), to_agent=target.slug)
+
+
+async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> AsyncIterator[ServerEvent | bytes]:
+    settings, clock = deps.settings, deps.clock
+    started = clock()
+    async with deps.session_factory() as db:
+        roster = await list_agents(db, state.app.id, include_inactive=False)
+        agent = next((a for a in roster if a.id == state.active_agent_id), None) or next(
+            (a for a in roster if a.is_orchestrator), None
+        )
+        if agent is None:
+            yield ErrorEv(code="internal", message="This app has no active agent")
+            return
+        state.active_agent_id = agent.id
+        history = history_messages(
+            await recent_messages(db, state.conversation_id, state.app.history_window * 2),
+            state.app.history_window,
+        )
+        turn = await open_turn(db, state, inp)
+    result = TurnResult(inp)
+    tts = await deps.tts_factory(tts_config_for(agent, state.caller.language, settings.tts_sample_rate))
+    completed = False
+    try:
+        with deps.tracer.turn(turn.id, agent.name) as span:
+            result.trace_id = span.trace_id
+            run = _Turn(deps, state, inp, turn.id, tts, span, result, roster, history)
+            yield AudioStart(turn_id=turn.id, agent_id=agent.id)
+            try:
+                may_hand_off = state.handoff_count < settings.max_handoffs_per_conversation
+                async for item in run.agent_pass(agent, None, may_hand_off=may_hand_off):
+                    yield item
+                async for item in run.hand_off(agent, result.segments[0]):
+                    yield item
+            except Exception as exc:  # noqa: BLE001
+                result.error = type(exc).__name__
+                log.error("turn.failed", turn_id=str(turn.id), error=result.error)
+                yield ErrorEv(code="internal", message="The turn failed")
+            yield AudioStop(turn_id=turn.id, reason="done")
+            completed = True
+    finally:
+        result.interrupted = not completed
+        result.total_ms = int((clock() - started) * MS)
+        with contextlib.suppress(Exception):
+            await tts.close()
+        save = _persist(deps, turn, result)
+        events = await save if completed else await asyncio.shield(save)
+    log.info("turn.done", turn_id=str(turn.id), gap_ms=result.gap_ms, segments=len(result.segments))
+    yield TurnDone(
+        turn_id=turn.id, usage=usage_items(events), cost_inr=sum_cost(events),
+        latency=turn_latency(result), interrupted=False,
+    )  # fmt: skip
+
+
+async def _persist(deps: TurnDeps, turn, result: TurnResult):  # noqa: ANN001, ANN202
+    async with deps.session_factory() as db:
+        return await close_turn(db, deps.settings, turn, result)

@@ -16,3 +16,7 @@ STT_MODEL = "saaras:v4"
 # billing rows are keyed by product, not by API model id; ids not listed map to themselves
 PRICE_MODEL_ID: dict[str, str] = {"saaras:v4": "saaras"}
 VAD_MODEL_ID = "silero-vad"
+
+# spoken when the model fails, is capped or is refused with nothing to say; caller-facing, so plain English
+APOLOGY_TEXT = "Sorry, I ran into a problem. Could you say that again?"
+FALLBACK_TEXT = "Sorry, I could not finish that answer. Could you ask again in a shorter way?"

@@ -1,0 +1,84 @@
+"""Manual Langfuse tracing: one trace per turn, the caller's name never leaves the process.
+
+The LangChain Langfuse callback is deliberately not used: it would ship the system prompt, which
+carries the caller's name. Generations are written here with redacted input and output.
+"""
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+from uuid import UUID
+
+import structlog
+from langfuse import Langfuse, propagate_attributes
+
+log = structlog.get_logger()
+CALLER_PLACEHOLDER = "[caller]"
+MIN_NAME_PART = 3  # shorter parts ("Jo", "de") would redact ordinary words
+
+
+class TurnSpan:
+    def __init__(self, tracer: "CallTracer", span: Any | None) -> None:
+        self._tracer, self._span = tracer, span
+        self.trace_id: str | None = getattr(span, "trace_id", None)
+
+    def generation(self, name: str, model: str, prompt: Any, output: str, usage: dict[str, int]) -> None:
+        self._safe(
+            lambda sp: sp.start_observation(
+                name=name, as_type="generation", model=model, usage_details=usage,
+                input=self._tracer.redact_any(prompt), output=self._tracer.redact(output),
+            ).end()  # fmt: skip
+        )
+
+    def event(self, name: str, metadata: dict[str, Any]) -> None:
+        self._safe(lambda sp: sp.start_observation(name=name, as_type="event", metadata=metadata).end())
+
+    def _safe(self, call: Callable[[Any], object]) -> None:
+        if self._span is None:
+            return
+        try:
+            call(self._span)
+        except Exception as exc:  # noqa: BLE001  # tracing must never break a call
+            log.warning("tracing_failed", error=type(exc).__name__)
+
+
+class CallTracer:
+    def __init__(self, langfuse: Langfuse | None, conversation_id: UUID, caller_name: str | None) -> None:
+        self._langfuse, self._session_id = langfuse, str(conversation_id)
+        parts = [caller_name or "", *(caller_name or "").split()]
+        names = sorted({p for p in parts if len(p) >= MIN_NAME_PART}, key=len, reverse=True)
+        self._pattern = re.compile("|".join(re.escape(n) for n in names), re.IGNORECASE) if names else None
+
+    def redact(self, text: str) -> str:
+        return self._pattern.sub(CALLER_PLACEHOLDER, text) if self._pattern else text
+
+    def redact_any(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.redact(value)
+        if isinstance(value, dict):
+            return {k: self.redact_any(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.redact_any(v) for v in value]
+        return value
+
+    @contextmanager
+    def turn(self, turn_id: UUID, agent_name: str) -> Iterator[TurnSpan]:
+        span = None
+        if self._langfuse is not None:
+            try:
+                with propagate_attributes(session_id=self._session_id, trace_name="turn"):
+                    span = self._langfuse.start_observation(
+                        name="turn", as_type="span", metadata={"turn_id": str(turn_id), "agent": agent_name}
+                    )
+            except Exception as exc:  # noqa: BLE001
+                log.warning("tracing_failed", error=type(exc).__name__)
+                span = None
+        try:
+            yield TurnSpan(self, span)
+        finally:
+            if span is not None:
+                try:
+                    span.end()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("tracing_failed", error=type(exc).__name__)
