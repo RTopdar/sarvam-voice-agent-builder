@@ -41,8 +41,11 @@ const CLOSE_MESSAGES: Record<number, string> = {
   4403: "This app is not available for calls (inactive or missing an orchestrator agent).",
   4408: "The server did not receive credentials in time. Retry.",
   4413: "Audio frame too large; the call was closed. Retry.",
+  1011: "The voice service had an internal problem. Wait a moment, then start a new call.",
   4429: "Too many calls are in progress right now. Try again in a moment.",
 };
+// Only a dropped network is worth retrying: every other close may already have created a conversation.
+const NETWORK_CLOSES = new Set([1001, 1006, 1015]);
 const NORMAL_ENDS: Record<number, string> = { 1000: "Call ended.", 4000: "Call reached its maximum length.", 4001: "Call ended after silence." };
 
 export function micErrorMessage(e: unknown): string {
@@ -65,6 +68,7 @@ export class CallController {
   private ending = false;
   private failed = false;
   private attempt = 0;
+  private authRetried = false;
 
   constructor(private o: CallOptions, private deps: CallDeps = realDeps) {}
 
@@ -78,6 +82,12 @@ export class CallController {
     } catch (e) {
       return this.fail(micErrorMessage(e));
     }
+    if (this.ending || this.failed) {
+      // The call was cancelled while the browser mic prompt was open.
+      this.capture.stop();
+      this.capture = null;
+      return;
+    }
     this.connect();
   }
 
@@ -88,6 +98,12 @@ export class CallController {
     this.o.onState({ status: "ending" });
     if (this.live && this.socket) this.socket.end();
     else this.finish({ status: "idle" });
+  }
+
+  /** Leaving the page: drop everything now, no goodbye handshake. */
+  dispose(): void {
+    this.ending = true;
+    this.finish({ status: "idle" });
   }
 
   private connect() {
@@ -126,8 +142,14 @@ export class CallController {
       if (normal || this.ending) return this.finish({ status: "idle", endedReason: normal });
       return this.fail(CLOSE_MESSAGES[code] ?? "The connection dropped and the call ended. Check your network and start a new call.");
     }
+    if (code === 4401 && !this.authRetried) {
+      this.authRetried = true;
+      void this.o.refresh().then((t) => (this.ending || this.failed ? undefined : t ? this.connect() : this.fail(SIGN_IN)));
+      return;
+    }
     const known = CLOSE_MESSAGES[code];
     if (known) return this.fail(known);
+    if (!NETWORK_CLOSES.has(code)) return this.fail("The call could not start. Wait a moment, then start a new call.");
     if (this.attempt >= MAX_CONNECT_ATTEMPTS) return this.fail("Could not reach the voice server. Check your network and retry.");
     this.timer = setTimeout(() => this.connect(), BACKOFF_BASE_MS * 2 ** (this.attempt - 1));
   }

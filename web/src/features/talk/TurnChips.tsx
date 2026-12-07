@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Box, Chip, Stack, Tooltip, Typography } from "@mui/material";
 import { SectionCard } from "../../components/SectionCard";
 import { StatCard } from "../../components/StatCard";
@@ -43,7 +44,7 @@ const latest = (items: TranscriptItem[], pick: (l: TurnLatency) => number | null
   return "—";
 };
 
-export function LatencyStrip({ items }: { items: TranscriptItem[] }) {
+export const LatencyStrip = memo(function LatencyStrip({ items }: { items: TranscriptItem[] }) {
   const cell = (label: string, pick: (l: TurnLatency) => number | null | undefined, note: string) => {
     const value = latest(items, pick);
     return <StatCard label={label} value={value} unit={value === "—" ? undefined : "ms"} footnote={note} />;
@@ -57,7 +58,7 @@ export function LatencyStrip({ items }: { items: TranscriptItem[] }) {
       </Box>
     </SectionCard>
   );
-}
+});
 
 export function NumbersHelp() {
   return (

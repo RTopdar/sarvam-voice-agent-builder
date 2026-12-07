@@ -45,8 +45,8 @@ export default function TalkPage() {
         <AppPicker apps={list} appId={chosen ? appId : ""} disabled={inCall} agents={agents.data ?? []} speakingId={c.speaker?.id}
           onPick={(id) => void navigate(`/talk/${id}`)} />
         <Alert severity="info" role="note">Use headphones: speakers let the agent hear itself and interrupt.</Alert>
-        <CallControls call={c.call} phase={c.phase} level={c.level} elapsed={c.elapsed} maxCallS={c.maxCallS}
-          canStart={!!chosen && !inCall} onStart={() => void c.start()} onEnd={c.end} />
+        <CallControls call={c.call} phase={c.phase} level={c.level} notice={c.notice} elapsed={c.elapsed} maxCallS={c.maxCallS}
+          canStart={!!chosen && !inCall} startHint="Pick an app above to enable Start." onStart={() => void c.start()} onEnd={c.end} />
         {inCall && (
           <Typography variant="body2" aria-live="off">
             Now talking: <strong>{c.phase === "speaking" ? (speakerName ?? "Agent") : c.callerTalking ? "You" : "Nobody"}</strong>

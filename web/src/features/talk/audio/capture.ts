@@ -1,5 +1,5 @@
 import workletUrl from "./capture-worklet.ts?worker&url";
-import { downsampleTo16k, TARGET_RATE } from "./resample";
+import { createDownsampler, TARGET_RATE } from "./resample";
 
 export const FRAME_SAMPLES = 512; // 32 ms at 16 kHz, the VAD window the server expects
 
@@ -19,9 +19,10 @@ export async function startCapture(onFrame: (pcm: ArrayBuffer) => void): Promise
     await ctx.resume();
     const source = ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(ctx, "capture-processor");
+    const downsample = createDownsampler(ctx.sampleRate);
     let pending = new Int16Array(0);
     node.port.onmessage = (e: MessageEvent<Float32Array>) => {
-      const next = downsampleTo16k(e.data, ctx.sampleRate);
+      const next = downsample(e.data);
       const merged = new Int16Array(pending.length + next.length);
       merged.set(pending);
       merged.set(next, pending.length);

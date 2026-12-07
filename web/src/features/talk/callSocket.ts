@@ -32,7 +32,12 @@ export class CallSocket {
         if (!this.dropAudio) this.o.onAudio(e.data as ArrayBuffer);
         return;
       }
-      const ev = JSON.parse(e.data) as ServerEvent;
+      let ev: ServerEvent;
+      try {
+        ev = JSON.parse(e.data) as ServerEvent;
+      } catch {
+        return; // a malformed frame must not kill the call
+      }
       if (ev.type === "audio.stop") this.dropAudio = true;
       else if (ev.type === "audio.start") this.dropAudio = false;
       else if (ev.type === "auth.expiring") void this.refreshToken();

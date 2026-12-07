@@ -92,10 +92,11 @@ it("partial then final renders one caller line", async () => {
   await startCall();
   send({ type: "transcript.partial", utterance_id: 1, text: "hel" });
   send({ type: "transcript.partial", utterance_id: 1, text: "hello" });
-  expect(screen.getAllByText("hello")).toHaveLength(1);
+  const log = within(screen.getByRole("log"));
+  expect(log.getAllByText("hello")).toHaveLength(1);
   send({ type: "transcript.final", utterance_id: 1, text: "hello there", language: "en-IN" });
-  expect(screen.queryByText("hello")).not.toBeInTheDocument();
-  expect(screen.getAllByText("hello there")).toHaveLength(1);
+  expect(log.queryByText("hello")).not.toBeInTheDocument();
+  expect(log.getAllByText("hello there")).toHaveLength(1);
 });
 
 it("streams agent text with whitespace, names the agent and shows a handoff banner", async () => {
@@ -171,4 +172,43 @@ it("explains the numbers in a collapsible panel", async () => {
   mount();
   await userEvent.click(await screen.findByText("What do these numbers mean?"));
   expect(screen.getByText(/Response gap/)).toBeVisible();
+});
+
+it("the streaming log is not a live region; finals are announced once in a polite hidden region", async () => {
+  await startCall();
+  expect(screen.getByRole("log")).toHaveAttribute("aria-live", "off");
+  send({ type: "agent.text.delta", turn_id: "t1", agent_id: "g1", text: "Hel" });
+  expect(screen.getByTestId("announcer")).toHaveTextContent("");
+  send({ type: "transcript.final", utterance_id: 1, text: "my balance", language: null });
+  expect(screen.getByTestId("announcer")).toHaveAttribute("aria-live", "polite");
+  expect(screen.getByTestId("announcer")).toHaveTextContent("You said: my balance");
+});
+
+it("shows why a call ended (maximum length)", async () => {
+  await startCall();
+  act(() => ws().serverClose(4000));
+  expect(await screen.findByText(/maximum length/i)).toBeInTheDocument();
+});
+
+it("shows non-fatal server errors with the server message", async () => {
+  await startCall();
+  send({ type: "error", code: "stt_unavailable", message: "Speech recognition is busy, try again." });
+  expect(screen.getByRole("alert")).toHaveTextContent("Speech recognition is busy, try again.");
+});
+
+it("explains why Start is disabled until an app is picked", async () => {
+  mount("/talk");
+  expect(await screen.findByText(/Pick an app above/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /start call/i })).toBeDisabled();
+});
+
+it("leaving the page closes the socket and mic immediately", async () => {
+  track.stop.mockClear();
+  const { unmount } = mount();
+  await userEvent.click(await screen.findByRole("button", { name: /start call/i }));
+  await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  act(() => { ws().open(); ws().serverJson(READY); });
+  unmount();
+  expect(ws().readyState).toBe(3);
+  expect(track.stop).toHaveBeenCalled();
 });

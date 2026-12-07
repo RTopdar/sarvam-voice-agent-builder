@@ -38,9 +38,13 @@ export function transcriptReducer(state: TranscriptState, ev: ServerEvent): Tran
     case "turn.done": {
       const last = state.items.findLastIndex((it) => it.kind === "agent" && it.turnId === ev.turn_id);
       const cur = state.items[last];
-      if (cur?.kind !== "agent") return state;
       const done = { cost_inr: ev.cost_inr, latency: ev.latency, usage: ev.usage };
-      return { ...state, items: state.items.map((it, j) => (j === last ? { ...cur, done } : it)) };
+      if (cur?.kind !== "agent") {
+        // A turn that produced no text (e.g. empty reply) still has a cost worth showing.
+        const empty: TranscriptItem = { kind: "agent", turnId: ev.turn_id, agentId: "", text: "", interrupted: false, done };
+        return { items: [...state.items, empty], partial: null };
+      }
+      return { partial: null, items: state.items.map((it, j) => (j === last ? { ...cur, done } : it)) };
     }
     default:
       return state;

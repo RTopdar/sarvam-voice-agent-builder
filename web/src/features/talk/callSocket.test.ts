@@ -53,3 +53,30 @@ it("sendAudio only sends while open, close reports the code", () => {
   ws.serverClose(4401);
   expect(onClose).toHaveBeenCalledWith(4401);
 });
+
+it("a malformed JSON frame is ignored and the socket keeps working", () => {
+  const { ws, onEvent } = make();
+  ws.open();
+  expect(() => ws.onmessage?.({ data: "{not json" })).not.toThrow();
+  ws.serverJson({ type: "speech.start" });
+  expect(onEvent).toHaveBeenCalledTimes(1);
+});
+
+it("the token is only ever in the auth message, never in the URL", () => {
+  const { ws } = make({ getToken: () => "SECRET-abc123" });
+  ws.open();
+  expect(ws.url).not.toContain("SECRET");
+  expect(ws.texts[0]).toMatchObject({ token: "SECRET-abc123" });
+});
+
+it("only audio for the current turn plays: stragglers between stop and the next start are dropped", () => {
+  const { ws, onAudio } = make();
+  ws.open();
+  ws.serverJson({ type: "audio.start", turn_id: "t1", agent_id: "a" });
+  ws.serverAudio(2);
+  ws.serverJson({ type: "audio.stop", turn_id: "t1", reason: "barge_in" });
+  ws.serverAudio(4);
+  ws.serverJson({ type: "audio.start", turn_id: "t2", agent_id: "a" });
+  ws.serverAudio(6);
+  expect(onAudio.mock.calls.map((c) => (c[0] as ArrayBuffer).byteLength)).toEqual([2, 6]);
+});

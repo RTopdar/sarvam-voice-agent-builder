@@ -43,3 +43,17 @@ it("turn.done attaches cost and latency; barge_in marks interrupted", () => {
   ]);
   expect(s.items[0]).toMatchObject({ interrupted: true, done: { cost_inr: "0.12", latency: { eos_ms: 5 }, usage: [] } });
 });
+
+it("turn.done for a turn with no agent text still surfaces its cost", () => {
+  const s = run([{ type: "turn.done", turn_id: "t9", cost_inr: "0.1", latency: {}, usage: [], interrupted: false }]);
+  expect(s.items).toHaveLength(1);
+  expect(s.items[0]).toMatchObject({ kind: "agent", turnId: "t9", text: "", done: { cost_inr: "0.1" } });
+});
+
+it("turn.done clears a stale partial", () => {
+  const s = run([
+    { type: "transcript.partial", utterance_id: 1, text: "stale" },
+    { type: "turn.done", turn_id: "t1", cost_inr: null, latency: {}, usage: [], interrupted: false },
+  ]);
+  expect(s.partial).toBeNull();
+});

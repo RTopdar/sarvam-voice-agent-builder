@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useStore } from "react-redux";
 import { refreshAccessToken } from "../../api/baseApi";
 import type { RootState } from "../../app/store";
+import { createLevelStore } from "./MicMeter";
 import { CallController, realDeps, type CallState } from "./callController";
 import type { ServerEvent } from "./callEvents";
 import { emptyTranscript, transcriptReducer, type TranscriptState } from "./transcriptReducer";
@@ -26,7 +27,8 @@ export function useCall(appId: string) {
   const [phase, setPhase] = useState<Phase>("listening");
   const [callerTalking, setCallerTalking] = useState(false);
   const [speaker, setSpeaker] = useState<Speaker | null>(null);
-  const [level, setLevel] = useState(0);
+  const [level] = useState(createLevelStore);
+  const [notice, setNotice] = useState<string | null>(null);
   const [maxCallS, setMaxCallS] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const ctl = useRef<CallController | null>(null);
@@ -43,6 +45,7 @@ export function useCall(appId: string) {
       case "agent.text.delta": setSpeaker((s) => (s?.id === ev.agent_id ? s : { id: ev.agent_id })); break;
       case "handoff": setSpeaker({ id: ev.to_agent.id, name: ev.to_agent.name }); break;
       case "audio.stop": setPhase("listening"); break;
+      case "error": if (ev.code !== "auth_failed") setNotice(ev.message); break;
       default:
     }
   }, []);
@@ -51,7 +54,8 @@ export function useCall(appId: string) {
     ctl.current?.end();
     dispatch({ type: "reset" });
     setElapsed(0);
-    setLevel(0);
+    level.set(0);
+    setNotice(null);
     setSpeaker(null);
     const c = new CallController(
       {
@@ -68,7 +72,7 @@ export function useCall(appId: string) {
             const now = Date.now();
             if (now - lastLevel.current >= LEVEL_EVERY_MS) {
               lastLevel.current = now;
-              setLevel(rms(pcm));
+              level.set(rms(pcm));
             }
             onFrame(pcm);
           }),
@@ -76,7 +80,7 @@ export function useCall(appId: string) {
     );
     ctl.current = c;
     await c.start();
-  }, [appId, onEvent, store]);
+  }, [appId, onEvent, store, level]);
 
   const end = useCallback(() => ctl.current?.end(), []);
 
@@ -86,7 +90,7 @@ export function useCall(appId: string) {
     return () => clearInterval(t);
   }, [live]);
 
-  useEffect(() => () => ctl.current?.end(), []);
+  useEffect(() => () => ctl.current?.dispose(), []);
 
-  return { call, transcript, phase, callerTalking, speaker, level: live ? level : 0, maxCallS, elapsed, start, end };
+  return { call, transcript, phase, callerTalking, speaker, level, notice, maxCallS, elapsed, start, end };
 }
