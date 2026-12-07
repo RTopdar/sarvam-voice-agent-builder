@@ -46,15 +46,18 @@ async def main() -> None:
                 billed = ev.billed_audio_s
                 return
 
-    listener = asyncio.create_task(listen())
-    await session.begin_utterance()
-    for i in range(0, len(pcm), CHUNK * 2):
-        await session.send_audio(pcm[i : i + CHUNK * 2])
-        await asyncio.sleep(0.032)
-    await session.send_audio(bytes(int(HANGOVER_S * 32000)))
-    await session.end_utterance()
-    async with asyncio.timeout(15):
-        await listener
+    try:
+        listener = asyncio.create_task(listen())
+        await session.begin_utterance()
+        for i in range(0, len(pcm), CHUNK * 2):
+            await session.send_audio(pcm[i : i + CHUNK * 2])
+            await asyncio.sleep(0.032)
+        await session.send_audio(bytes(int(HANGOVER_S * 32000)))
+        await session.end_utterance()
+        async with asyncio.timeout(15):
+            await listener
+    finally:
+        await session.close()
     assert final is not None and "account" in final.text.lower(), f"final: {final}"
     assert partials >= 1, "no partial arrived"
     print(f"final={final.text!r} partials={partials} billed_s={billed} spent_inr={guard.spent_inr}")

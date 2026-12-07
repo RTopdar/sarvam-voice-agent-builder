@@ -59,14 +59,19 @@ class SarvamTtsSession:
         if len(text) >= MAX_TTS_CHARS:
             raise ValueError(f"tts text must be under {MAX_TTS_CHARS} chars, got {len(text)}")
         ws = self._ws or await self._open()
-        self._pending += 1
-        await ws.convert(text)
-        await ws.flush()  # D-TTS-4: without it short sentences never synthesise
+        self._pending += 1  # before the awaits: the completion event can race the return
+        try:
+            await ws.convert(text)
+            await ws.flush()  # D-TTS-4: without it short sentences never synthesise
+        except BaseException:
+            self._pending = max(0, self._pending - 1)
+            raise
 
     async def reconfigure(self, cfg: TtsConfig) -> None:
         await self._drop()
         self._cfg = cfg
-        self._queue = asyncio.Queue()  # stale audio from the old socket must not play
+        self._queue.put_nowait(None)  # ends iterators on the old queue; stale audio must not play
+        self._queue = asyncio.Queue()
 
     async def audio(self) -> AsyncIterator[TtsEvent]:
         queue = self._queue
@@ -89,15 +94,14 @@ class SarvamTtsSession:
         return ws
 
     async def _drop(self) -> None:
-        for task in self._tasks:
+        tasks, self._tasks, self._ws, self._pending = self._tasks, [], None, 0
+        for task in tasks:
             task.cancel()
-        for task in self._tasks:
-            with suppress(asyncio.CancelledError):
-                await task
-        self._tasks, self._ws, self._pending = [], None, 0
+        # gather: a failed task is collected, while cancellation of our caller still propagates
+        await asyncio.gather(*tasks, return_exceptions=True)
+        stack, self._stack = self._stack, AsyncExitStack()
         with suppress(Exception):
-            await self._stack.aclose()
-        self._stack = AsyncExitStack()
+            await stack.aclose()
 
     async def _keepalive(self, ws: Any) -> None:
         while True:
@@ -115,6 +119,9 @@ class SarvamTtsSession:
                     queue.put_nowait(TtsSegmentDone())
                 elif msg.type == "error":
                     log.warning("tts_provider_error", code=getattr(msg.data, "code", None))
+                    if self._pending:  # the failed sentence will never get its completion event
+                        self._pending -= 1
+                        queue.put_nowait(TtsSegmentDone())
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - socket ended; the next speak reconnects

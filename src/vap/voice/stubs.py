@@ -71,6 +71,7 @@ class StubTts:
 
     async def reconfigure(self, cfg: TtsConfig) -> None:
         self.cfg = cfg
+        self._queue.put_nowait(None)
         self._queue = asyncio.Queue()
 
     async def audio(self) -> AsyncIterator[TtsEvent]:

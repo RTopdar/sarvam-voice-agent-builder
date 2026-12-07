@@ -24,6 +24,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [core_constants](/doc/feature/core_constants.md) — DEFAULT_MODEL and latency probe constants
 - [core_sarvam_langs](/doc/feature/core_sarvam_langs.md) — supported language codes
 - [core_sarvam_voices](/doc/feature/core_sarvam_voices.md) — TTS speakers per model and language, voices dropdown
+- [voice_providers](/doc/feature/voice_providers.md) — STT/TTS protocols, Sarvam adapters, stubs, sentence chunker
 
 ### Data
 - [db_engine](/doc/feature/db_engine.md) — db/engine.py, async engine + sessions

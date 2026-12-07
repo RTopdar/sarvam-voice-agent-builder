@@ -27,19 +27,21 @@ async def main() -> None:
     cfg = TtsConfig("bulbul:v4-flash", "simran_en_customer", "en-IN", 24000)
     session = await sarvam_tts_factory(SecretStr(key))(cfg)
     pcm_bytes, done, ttfb_ms = 0, 0, None
-    t0 = time.perf_counter()
-    for s in SENTENCES:
-        await session.speak(s)
-    async with asyncio.timeout(20):
-        async for ev in session.audio():
-            if isinstance(ev, TtsAudio):
-                ttfb_ms = ttfb_ms or round((time.perf_counter() - t0) * 1000)
-                pcm_bytes += len(ev.pcm)
-            elif isinstance(ev, TtsSegmentDone):
-                done += 1
-                if done == len(SENTENCES):
-                    break
-    await session.close()
+    try:
+        t0 = time.perf_counter()
+        for s in SENTENCES:
+            await session.speak(s)
+        async with asyncio.timeout(20):
+            async for ev in session.audio():
+                if isinstance(ev, TtsAudio):
+                    ttfb_ms = ttfb_ms or round((time.perf_counter() - t0) * 1000)
+                    pcm_bytes += len(ev.pcm)
+                elif isinstance(ev, TtsSegmentDone):
+                    done += 1
+                    if done == len(SENTENCES):
+                        break
+    finally:
+        await session.close()
     assert pcm_bytes > 0, "no audio"
     assert done == len(SENTENCES), f"segments done: {done}"
     print(f"pcm_bytes={pcm_bytes} ttfb_ms={ttfb_ms} (includes cold connect) spent_inr={guard.spent_inr}")

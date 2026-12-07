@@ -41,3 +41,8 @@ def test_flush_returns_remainder():
 
 def test_never_emits_blank():
     assert chunk_all("   ", "\n\n", "Hi.\n\n  \n", " ") == ["Hi."]
+
+
+def test_pieces_never_exceed_max_chars_even_with_late_terminator():
+    pieces = chunk_all("1234567890. next", max_chars=10)
+    assert all(len(p) <= 10 for p in pieces) and " ".join(pieces).replace("  ", " ")

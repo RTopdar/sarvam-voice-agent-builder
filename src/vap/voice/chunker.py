@@ -1,4 +1,7 @@
-"""Split streamed LLM text into speakable sentences (Sarvam TTS takes < 500 chars per call)."""
+"""Split streamed LLM text into speakable sentences (Sarvam TTS takes < 500 chars per call).
+
+Known limit: the abbreviation list is ASCII only ("Rs." yes, Devanagari abbreviations no).
+"""
 
 import re
 
@@ -30,7 +33,7 @@ class SentenceChunker:
     def _next_cut(self) -> tuple[int, int] | None:
         """(end of the piece, extra chars to drop after it), or None when more text is needed."""
         buf = self._buf
-        for i, c in enumerate(buf[: self._max + 1]):
+        for i, c in enumerate(buf[: self._max]):
             if c == "\n":
                 return i, 1
             if c in _TERMINATORS and buf[i + 1 : i + 2].isspace() and not self._abbreviation(i):

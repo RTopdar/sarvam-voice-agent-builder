@@ -87,14 +87,13 @@ class SarvamSttSession:
         return ws
 
     async def _drop(self) -> None:
-        if self._reader is not None:
-            self._reader.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._reader
-        self._ws, self._reader = None, None
+        reader, self._ws, self._reader = self._reader, None, None
+        if reader is not None:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)  # caller cancellation still propagates
+        stack, self._stack = self._stack, AsyncExitStack()
         with suppress(Exception):
-            await self._stack.aclose()
-        self._stack = AsyncExitStack()
+            await stack.aclose()
 
     async def _read(self, ws: Any, base_id: int) -> None:
         billed: float | None = None
@@ -114,7 +113,9 @@ class SarvamSttSession:
                         break  # the server keeps the socket open after session.end
                     case "error":
                         log.warning("stt_provider_error", code=msg.code, fatal=msg.is_fatal)
-                        error = msg.code if msg.is_fatal else error
+                        if msg.is_fatal:
+                            error = msg.code
+                            break
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - any socket end closes this connection

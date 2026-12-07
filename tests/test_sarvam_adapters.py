@@ -227,3 +227,110 @@ async def test_stub_stt_and_tts_behaviour():
     got = await take(tts, 2)
     assert got == [TtsAudio(bytes(3 * 240 * 2)), TtsSegmentDone()]  # 10 ms/char at 24 kHz
     assert tts.spoken == [("simran_en_customer", "abc")]
+
+
+class _Socket(FakeTtsSocket):
+    """TTS socket with failure knobs for hang regressions."""
+
+    ping_raises = False
+    error_after_flush = False
+    swallow_cancel = False
+
+    async def ping(self) -> None:
+        if self.ping_raises:
+            raise ConnectionError
+
+    async def flush(self) -> None:
+        if self.error_after_flush:
+            self.sent.append(("flush", None))
+            err = SimpleNamespace(type="error", data=SimpleNamespace(code="bad", message="secret text"))
+            await self.inbound.put(err)
+            return
+        await super().flush()
+
+    async def recv(self) -> Any:
+        try:
+            return await self.inbound.get()
+        except asyncio.CancelledError:
+            if self.swallow_cancel:
+                await asyncio.sleep(10)
+            raise
+
+
+def knob_session(**knobs: Any) -> tuple[SarvamTtsSession, list[_Socket]]:
+    sockets: list[_Socket] = []
+
+    @asynccontextmanager
+    async def connect(cfg: TtsConfig):
+        ws = _Socket()
+        for k, v in knobs.items():
+            setattr(ws, k, v)
+        sockets.append(ws)
+        yield ws
+
+    return SarvamTtsSession(CFG, connect), sockets
+
+
+async def test_tts_close_survives_failed_keepalive_and_ends_audio(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("vap.voice.sarvam_tts.KEEPALIVE_S", 0.01)
+    s, _ = knob_session(ping_raises=True)
+    await s.speak("Hi.")
+    await asyncio.sleep(0.05)
+    await s.close()
+    async with asyncio.timeout(2):
+        assert [ev async for ev in s.audio()][-1:] == [TtsSegmentDone()]
+
+
+async def test_tts_provider_error_message_completes_the_segment():
+    s, _ = knob_session(error_after_flush=True)
+    await s.speak("Hi.")
+    assert (await take(s, 2))[-1] == TtsSegmentDone()
+    await s.close()
+
+
+async def test_tts_reconfigure_ends_running_audio_iterator():
+    s, _ = knob_session()
+    consumer = asyncio.create_task(take(s, 99))
+    await asyncio.sleep(0.01)
+    await s.reconfigure(CFG)
+    async with asyncio.timeout(2):
+        assert await consumer == []
+    await s.close()
+
+
+async def test_tts_failed_convert_does_not_leave_a_pending_segment():
+    s, sockets = knob_session()
+    await s.speak("ok.")
+    sockets[0].convert = None  # type: ignore[assignment]
+    with pytest.raises(TypeError):
+        await s.speak("boom.")
+    assert s._pending == 1  # only the first sentence is still outstanding
+    await s.close()
+
+
+async def test_tts_close_does_not_swallow_caller_cancellation():
+    s, _ = knob_session(swallow_cancel=True)
+    await s.speak("Hi.")
+    await asyncio.sleep(0.01)
+    closing = asyncio.create_task(s.close())
+    await asyncio.sleep(0.05)
+    closing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(closing, 1)
+
+
+async def test_stt_fatal_error_message_closes_the_connection():
+    err = SimpleNamespace(event="error", code="invalid_subscription_key", is_fatal=True, message="x")
+    s = stt_session(FakeSttSocket([err]))
+    await s.begin_utterance()
+    assert await take(s, 1) == [SttClosed(None, "invalid_subscription_key")]
+    await s.close()
+
+
+async def test_stub_tts_reconfigure_ends_running_audio_iterator():
+    tts = StubTts(CFG)
+    consumer = asyncio.create_task(take(tts, 99))
+    await asyncio.sleep(0.01)
+    await tts.reconfigure(CFG)
+    async with asyncio.timeout(2):
+        assert await consumer == []
