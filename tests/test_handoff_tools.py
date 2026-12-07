@@ -20,7 +20,7 @@ from vap.runtime.handoff import (
     make_transfer_tool,
     tools_for_turn,
 )
-from vap.runtime.tools import CAP_MESSAGE, ToolCtx, guard_tool, limit_middleware
+from vap.runtime.tools import CAP_MESSAGE, ERROR_MESSAGE, PENDING_TTL_S, ToolCtx, guard_tool, limit_middleware
 
 Factory = async_sessionmaker[AsyncSession]
 
@@ -217,8 +217,28 @@ def test_settings_defaults() -> None:
     assert (s.max_model_calls_per_turn, s.max_handoffs_per_conversation, s.tool_loop_repeat_limit) == (4, 6, 2)
 
 
-async def test_concurrent_identical_side_effecting_calls_run_once(world: World) -> None:
+async def test_concurrent_identical_side_effecting_calls_run_once(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import asyncio
+
+    from vap.runtime import tools as tools_mod
+
+    # the test DB is one shared connection, where one session's rollback wipes another's pending insert;
+    # serialising DB access keeps the interleaving real (both lookups precede the claim) but deterministic
+    lock = asyncio.Lock()
+    real_lookup, real_claim = tools_mod._lookup, tools_mod._claim  # noqa: SLF001
+
+    async def locked_lookup(*a: Any) -> Any:
+        async with lock:
+            return await real_lookup(*a)
+
+    async def locked_claim(*a: Any) -> Any:
+        async with lock:
+            return await real_claim(*a)
+
+    monkeypatch.setattr(tools_mod, "_lookup", locked_lookup)
+    monkeypatch.setattr(tools_mod, "_claim", locked_claim)
 
     runs = 0
 
@@ -260,9 +280,10 @@ async def test_ledger_failure_never_reaches_the_loop(world: World) -> None:
 
     fake = Counting()
     ctx = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, broken, 0)  # type: ignore[arg-type]
-    for side_effecting in (False, True):
-        tool = guard_tool(fake.tool(), ctx, side_effecting=side_effecting)
-        assert (await _call(tool, q=str(side_effecting))).startswith("result-")
+    assert (await _call(guard_tool(fake.tool(), ctx, side_effecting=False), q="a")).startswith("result-")
+    # a side-effecting call cannot claim its key, so it fails closed instead of running unguarded
+    assert await _call(guard_tool(fake.tool(), ctx, side_effecting=True), q="b") == ERROR_MESSAGE
+    assert fake.calls == 1
     full = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, broken, 99, 20)  # type: ignore[arg-type]
     assert await _call(guard_tool(fake.tool(), full, side_effecting=False), q="y") == CAP_MESSAGE
 
@@ -315,3 +336,70 @@ async def test_invalid_target_gives_error_tool_message_in_agent_loop() -> None:
     result = await create_agent(model, [make_transfer_tool(["billing"])]).ainvoke({"messages": [("user", "hi")]})
     tool_msgs = [m for m in result["messages"] if m.type == "tool"]
     assert [m.status for m in tool_msgs] == ["error"]  # type: ignore[attr-defined]
+
+
+async def test_cancel_during_tool_settles_pending_row_and_retry_runs(world: World) -> None:
+    import asyncio
+
+    started, runs = asyncio.Event(), 0
+
+    async def hang(q: str) -> str:
+        nonlocal runs
+        runs += 1
+        started.set()
+        if runs == 1:
+            await asyncio.sleep(30)
+        return "second"
+
+    tool = guard_tool(
+        StructuredTool.from_function(coroutine=hang, name="pay", description="d"), world.ctx(), side_effecting=True
+    )
+    task = asyncio.create_task(_call(tool, q="x"))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert [r.status for r in await world.rows()] == []
+    assert await _call(guard_tool(StructuredTool.from_function(coroutine=hang, name="pay", description="d"),
+                                  world.ctx(1), side_effecting=True), q="x") == "second"
+    assert runs == 2
+
+
+async def test_stale_pending_row_is_reclaimed(world: World) -> None:
+    from datetime import timedelta
+
+    from vap.models.base import utcnow
+    from vap.runtime.tools import _canonical, _digest
+
+    fake = Counting()
+    key = _digest(str(world.conv.id), "conv", "lookup", _canonical({"q": "x", "request_id": ""}), "")
+    async with world.factory() as s:
+        s.add(
+            ToolCall(
+                conversation_id=world.conv.id, run_id=world.runs[0].id, agent_id=world.agent.id, tool="lookup",
+                args_hash="h", idempotency_key=key, status="pending", result=None, duration_ms=0,
+                created_at=utcnow() - timedelta(seconds=PENDING_TTL_S + 5),
+            )  # fmt: skip
+        )
+        await s.commit()
+    assert (await _call(guard_tool(fake.tool(), world.ctx(), side_effecting=True), q="x")).startswith("result-")
+    assert fake.calls == 1
+
+
+async def test_claim_db_error_fails_the_call_without_running_tool(world: World) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    fake = Counting()
+    real = world.factory
+    calls = 0
+
+    def flaky() -> Any:
+        nonlocal calls
+        calls += 1
+        if calls > 1:  # the lookup works, the claim insert does not
+            raise OperationalError("insert", {}, RuntimeError("down"))
+        return real()
+
+    ctx = ToolCtx(world.conv.id, world.runs[0].id, world.agent.id, flaky, 0)  # type: ignore[arg-type]
+    assert await _call(guard_tool(fake.tool(), ctx, side_effecting=True), q="x") == ERROR_MESSAGE
+    assert fake.calls == 0

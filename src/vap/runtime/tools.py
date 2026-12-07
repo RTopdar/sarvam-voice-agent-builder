@@ -1,7 +1,9 @@
+import asyncio
 import hashlib
 import json
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,6 +22,7 @@ log = structlog.get_logger()
 CAP_MESSAGE = "Tool limit reached; answer without tools."
 REPEAT_MESSAGE = "Repeated identical tool call refused; use the earlier result or answer the caller."
 IN_PROGRESS_MESSAGE = "The same request is already being handled; do not repeat it."
+PENDING_TTL_S = 120  # a pending row older than this belongs to a dead call and is reclaimed
 ERROR_MESSAGE = "The tool failed; answer without it."
 
 
@@ -56,8 +59,8 @@ async def _record(ctx: ToolCtx, call: ToolCall) -> None:
         log.warning("tool_call_record_failed", tool=call.tool, error=type(exc).__name__)
 
 
-async def _claim(ctx: ToolCtx, call: ToolCall) -> bool:
-    """Insert the pending row first; False means another call already owns this key."""
+async def _claim(ctx: ToolCtx, call: ToolCall) -> bool | None:
+    """Insert the pending row first. True: claimed. False: another call owns the key. None: DB failure."""
     try:
         async with ctx.session_factory() as session:
             session.add(call)
@@ -66,7 +69,13 @@ async def _claim(ctx: ToolCtx, call: ToolCall) -> bool:
         return False
     except Exception as exc:  # noqa: BLE001
         log.warning("tool_call_claim_failed", tool=call.tool, error=type(exc).__name__)
+        return None
     return True
+
+
+def _is_stale(call: ToolCall) -> bool:
+    created = call.created_at if call.created_at.tzinfo else call.created_at.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - created).total_seconds() > PENDING_TTL_S
 
 
 async def _settle(ctx: ToolCtx, key: str, output: str | None, duration_ms: int) -> None:
@@ -145,14 +154,21 @@ def guard_tool(tool: BaseTool, ctx: ToolCtx, *, side_effecting: bool, repeat_lim
         if (output := _stored(hit)) is not None:
             await _record(ctx, row("ok", output, cached=True, unique_key=extra_key()))
             return output
+        if hit is not None and _is_stale(hit):
+            await _settle(ctx, key, None, 0)
+            hit = None
         if hit is not None:  # pending: another call holds the key
             return IN_PROGRESS_MESSAGE
         if ctx.conversation_calls_used >= ctx.conversation_call_cap:
             await _record(ctx, row("capped", CAP_MESSAGE, unique_key=extra_key()))
             return CAP_MESSAGE
-        if side_effecting and not await _claim(ctx, row("pending", "")):
-            owner, _ = await _lookup(ctx, by_key, in_turn)
-            return _stored(owner) or IN_PROGRESS_MESSAGE
+        if side_effecting:
+            claimed = await _claim(ctx, row("pending", ""))
+            if claimed is None:
+                return ERROR_MESSAGE
+            if not claimed:
+                owner, _ = await _lookup(ctx, by_key, in_turn)
+                return _stored(owner) or IN_PROGRESS_MESSAGE
         ctx.conversation_calls_used += 1
         try:
             output = str(await tool.ainvoke(args))
@@ -162,6 +178,10 @@ def guard_tool(tool: BaseTool, ctx: ToolCtx, *, side_effecting: bool, repeat_lim
                 await _settle(ctx, key, None, 0)
             await _record(ctx, row("error", ERROR_MESSAGE, unique_key=extra_key()))  # failures are not cached
             return ERROR_MESSAGE
+        except BaseException:  # barge-in cancels the task: free the key, then let the cancel propagate
+            if side_effecting:
+                await asyncio.shield(_settle(ctx, key, None, 0))
+            raise
         if side_effecting:
             await _settle(ctx, key, output, int((time.monotonic() - started) * 1000))
         else:
