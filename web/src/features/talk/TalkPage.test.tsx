@@ -57,6 +57,12 @@ it("first run empty state links to apps", async () => {
   expect(screen.getByRole("link", { name: /Bank/ })).toHaveAttribute("href", "/apps/a1");
 });
 
+it("empty state does not favour an app by its name", async () => {
+  stubApi({ "GET /admin/apps": () => json([app({ ready: false }), app({ id: "a2", name: "Demo Bank", ready: false })]) });
+  mount("/talk");
+  expect(await screen.findByRole("link", { name: /add an orchestrator/ })).toHaveAttribute("href", "/apps/a1");
+});
+
 it("shows the 3 step strip, headphones advice and the speaking agent's voice", async () => {
   mount();
   expect(await screen.findByText("1 Pick an app")).toBeInTheDocument();

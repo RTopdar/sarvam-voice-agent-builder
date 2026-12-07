@@ -31,7 +31,7 @@ export default function TalkPage() {
   if (apps.isLoading) body = <Skeleton variant="rounded" height={240} />;
   else if (apps.isError) body = <Alert severity="error">{errorMessage(apps.error)}</Alert>;
   else if (ready.length === 0) {
-    const target = list.find((a) => a.name.toLowerCase().includes("demo bank")) ?? list[0];
+    const target = list[0];
     body = (
       <EmptyState icon={<GraphicEq />} title="No app is ready to talk yet"
         body="An app needs one orchestrator agent, the one that answers first, before you can call it."
