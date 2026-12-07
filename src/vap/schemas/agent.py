@@ -1,3 +1,5 @@
+"""Request and response shapes for agents. Bodies are validated here before the service layer sees them."""
+
 from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
@@ -18,6 +20,7 @@ Tone = Annotated[str, Field(max_length=2_000)]
 
 Languages = list[SupportedLanguage]
 LanguageList = Annotated[Languages, Field(min_length=1)]
+# JSON sends ids as strings; lax mode lets pydantic parse them into UUIDs
 TemplateId = Annotated[UUID, Strict(False)]
 
 
@@ -26,6 +29,9 @@ def _default_voice() -> VoiceConfig:
 
 
 class AgentCreate(StrictModel):
+    """Create an agent. Give instructions and tone directly, or a template id to copy its text.
+    Only one agent per app can be the orchestrator.
+    """
     name: AgentName
     slug: AgentSlug
     description: Description = ""
@@ -41,6 +47,9 @@ class AgentCreate(StrictModel):
 
 
 class AgentUpdate(StrictModel):
+    """Partial agent update. Send at least one field. Changing instructions, tone, model or voice
+    creates a new version number.
+    """
     name: AgentName | None = None
     description: Description | None = None
     instructions: Instructions | None = None
@@ -60,10 +69,12 @@ class AgentUpdate(StrictModel):
 
 
 class OrchestratorSwitch(StrictModel):
+    """Name the active agent of the app that should become its orchestrator."""
     agent_id: TemplateId
 
 
 class AgentRead(StrictModel):
+    """An agent as the API returns it, including its version number."""
     model_config = ConfigDict(from_attributes=True, strict=False)
 
     id: UUID

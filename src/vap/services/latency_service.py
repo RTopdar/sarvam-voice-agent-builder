@@ -1,3 +1,6 @@
+"""Latency statistics: turns stored samples into medians and 90th and 95th percentiles, and flags when
+the response gap goes over budget."""
+
 import math
 from collections import defaultdict
 from collections.abc import Sequence
@@ -27,6 +30,7 @@ def percentile[Number: (int, float)](values: Sequence[Number], q: float) -> Numb
 
 
 async def record_sample(session: AsyncSession, sample: LatencySampleCreate) -> LatencySample:
+    """Store one sample and commit it."""
     row = LatencySample(**sample.model_dump())
     session.add(row)
     await session.commit()
@@ -35,12 +39,14 @@ async def record_sample(session: AsyncSession, sample: LatencySampleCreate) -> L
 
 
 def _gap_stats(rows: Sequence[LatencySample]) -> GapStats:
+    """Percentiles of total time over the successful rows."""
     total = [r.total_ms for r in rows if r.ok]
     p50, p90, p95 = (percentile(total, q) for q in (50, 90, 95))
     return GapStats(n=len(total), p50=p50, p90=p90, p95=p95)
 
 
 def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
+    """Summary for one group of samples that share a model, stage and source."""
     first = rows[0]
     good = [r for r in rows if r.ok]
     ttft = [r.ttft_ms for r in good if r.ttft_ms is not None]
@@ -64,6 +70,7 @@ def _stats(rows: Sequence[LatencySample], budget_ms: int) -> LatencyStats:
         total_p90=total_p90,
         total_p95=percentile(total, 95),
         tokens_per_s_p50=percentile(speeds, 50),
+        # judged on later turns only; the first turn is reported separately in first_turn
         over_budget=later_turns is not None and later_turns.p90 is not None and later_turns.p90 > budget_ms,
         first_turn=first_turn,
         later_turns=later_turns,
@@ -79,6 +86,7 @@ async def latency_stats(
     stage: Stage | None,
     days: int,
 ) -> list[LatencyStats]:
+    """Statistics per (model, stage, source) group for the last `days` days."""
     rows = await repo.recent_samples(session, source, model_id, stage, days)
     groups: dict[tuple[str, Stage, SampleSource], list[LatencySample]] = defaultdict(list)
     for row in rows:
@@ -88,6 +96,7 @@ async def latency_stats(
 
 @db_retry
 async def latency_series(session: AsyncSession, model_id: str, days: int) -> list[LatencyPoint]:
+    """Daily time-to-first-token percentiles for one model. Failed samples are left out."""
     rows = await repo.recent_samples(session, None, model_id, None, days)
     by_day: dict = defaultdict(list)
     for row in rows:

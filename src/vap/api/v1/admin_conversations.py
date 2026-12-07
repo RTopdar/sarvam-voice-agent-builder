@@ -1,3 +1,5 @@
+"""Admin endpoints for the conversations of every user."""
+
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -18,6 +20,7 @@ async def list_all(
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> list[ConversationSummary]:
+    """List conversations across all users, newest first. Filter by app or by user."""
     return await service.list_conversations(
         session, user_id=user_id, app_id=app_id, limit=limit, offset=offset
     )
@@ -25,6 +28,7 @@ async def list_all(
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)
 async def get_any(conversation_id: UUID, session: SessionDep) -> ConversationDetail:
+    """Full history of any conversation. Answers 404 if it does not exist."""
     try:
         return await service.get_detail(session, conversation_id, None)
     except service.ConversationNotFound as exc:

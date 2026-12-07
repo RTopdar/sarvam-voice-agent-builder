@@ -1,3 +1,6 @@
+"""Sarvam's chat model list, fetched over HTTP and cached in memory for five minutes. If a refresh fails
+after an earlier successful fetch, the old list is served and flagged as stale."""
+
 import asyncio
 import time
 from collections.abc import Callable
@@ -17,6 +20,7 @@ from vap.services.price_service import active_prices
 
 log = structlog.get_logger()
 
+# Sarvam's model catalog endpoint
 MODELS_URL = "https://api.sarvam.ai/v2/models"
 REASONING_WARNING = (
     "Reasoning is on by default: reasoning tokens are billed as output and add thinking time."
@@ -24,22 +28,29 @@ REASONING_WARNING = (
 
 
 def _is_transient_http(exc: BaseException) -> bool:
+    """True for network errors and HTTP 5xx responses, which get one retry. Other HTTP errors fail at once."""
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code >= 500
     return isinstance(exc, httpx.TransportError)
 
 
 class CatalogUnavailable(Exception):
+    """The model list cannot be fetched and nothing is cached yet."""
     pass
 
 
 @dataclass(frozen=True)
 class CatalogResult:
+    """The models, and whether they come from an earlier fetch (stale)."""
     models: list[ModelInfo]
     stale: bool
 
 
 def _parse(payload: object) -> list[ModelInfo]:
+    """Keep the chat models that support tools. Bad entries are skipped and logged. Raises ValueError if
+    nothing
+    usable is left.
+    """
     entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
         raise ValueError("unexpected catalog shape")
@@ -59,6 +70,7 @@ def _parse(payload: object) -> list[ModelInfo]:
 
 
 class ModelCatalog:
+    """Caches the model list. Concurrent callers wait for one shared fetch instead of each calling Sarvam."""
     def __init__(
         self,
         client: httpx.AsyncClient,
@@ -77,6 +89,7 @@ class ModelCatalog:
         return self._models is not None and self._clock() - self._fetched_at < self._ttl
 
     async def get(self, refresh: bool = False) -> CatalogResult:
+        """Return the cached models, fetching them if the cache is empty, expired or refresh is true."""
         if not refresh and self._models is not None and self._fresh():
             return CatalogResult(self._models, stale=False)
         generation = self._generation
@@ -108,6 +121,7 @@ class ModelCatalog:
 
 
 def _warnings(model: ModelInfo) -> list[str]:
+    """Warnings shown to admins for one model: reasoning on by default, beta, or provisioned access only."""
     warnings = []
     if model.reasoning is not None and model.reasoning.default_on:
         warnings.append(REASONING_WARNING)
@@ -121,6 +135,9 @@ def _warnings(model: ModelInfo) -> list[str]:
 async def list_options(
     session: AsyncSession, catalog: ModelCatalog, settings: Settings, refresh: bool
 ) -> list[ModelOption]:
+    """Build the admin options: each model with its active prices, price_known (both token prices exist)
+    and its warnings.
+    """
     result = await catalog.get(refresh)
     today = date.today()
     options = []

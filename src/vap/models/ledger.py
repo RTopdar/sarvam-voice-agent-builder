@@ -1,3 +1,6 @@
+"""Ledger tables: one row per billable provider call (UsageEvent), per handoff between agents
+(HandoffEvent) and per tool invocation (ToolCall)."""
+
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,6 +13,7 @@ from vap.models.enums import Stage
 
 
 class HandoffEvent(IdTimestamps, table=True):
+    """One handoff from one agent to another, with the summary and the announcement the caller heard."""
     __tablename__ = "handoff_event"  # type: ignore
 
     conversation_id: UUID = Field(foreign_key="conversation.id", index=True, ondelete="CASCADE")
@@ -40,6 +44,7 @@ class UsageEvent(IdTimestamps, table=True):
     latency_ms: int | None = None
     ttft_ms: int | None = None
     price_ids: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    # None when no price row covered this event; that is unknown, never treated as zero
     cost_inr: Decimal | None = Field(default=None, sa_type=Numeric(18, 8))
     estimated: bool = False
     request_id: str | None = None
@@ -47,6 +52,9 @@ class UsageEvent(IdTimestamps, table=True):
 
 
 class ToolCall(IdTimestamps, table=True):
+    """One tool invocation in a turn. Only a hash of the arguments is stored. The unique
+    (conversation, idempotency_key) pair stops the same call being recorded twice.
+    """
     __tablename__ = "tool_call"  # type: ignore
     __table_args__ = (UniqueConstraint("conversation_id", "idempotency_key"),)
 

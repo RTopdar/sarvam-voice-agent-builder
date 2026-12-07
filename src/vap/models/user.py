@@ -1,3 +1,5 @@
+"""Database tables for user accounts and their login sessions (refresh tokens)."""
+
 from datetime import datetime
 from uuid import UUID
 
@@ -8,6 +10,9 @@ from vap.models.base import IdTimestamps
 
 
 class User(IdTimestamps, table=True):
+    """A person who can sign in. is_superuser grants the admin API; is_active=False blocks sign-in
+    without deleting the user's history.
+    """
     __tablename__ = "user"  # type: ignore
 
     email: str = Field(unique=True, index=True)

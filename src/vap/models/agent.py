@@ -1,3 +1,6 @@
+"""Agents and prompt templates. An app has several agents; one of them, the orchestrator, answers
+first and hands the call to the others."""
+
 from uuid import UUID
 
 from sqlalchemy import Column, ForeignKey, Index, UniqueConstraint, Uuid, text
@@ -10,6 +13,9 @@ from vap.models.enums import TemplateKind
 
 
 class PromptTemplate(IdTimestamps, table=True):
+    """Reusable instruction or tone text an admin can copy into agents. Copies are taken when an agent
+    is created; later edits to the template do not change existing agents.
+    """
     __tablename__ = "prompt_template"  # type: ignore
 
     name: str = Field(unique=True)
@@ -19,9 +25,13 @@ class PromptTemplate(IdTimestamps, table=True):
 
 
 class Agent(IdTimestamps, table=True):
+    """One voice agent inside an app: instructions, tone, languages, voice and model settings.
+    Changing instructions, tone, model, languages, model params or voice bumps version.
+    """
     __tablename__ = "agent"  # type: ignore
     __table_args__ = (
         UniqueConstraint("app_id", "slug"),
+        # partial unique index: at most one active orchestrator per app
         Index(
             "uq_agent_one_active_orchestrator",
             "app_id",
@@ -45,15 +55,18 @@ class Agent(IdTimestamps, table=True):
     model_name: str = DEFAULT_MODEL
     model_params: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     is_orchestrator: bool = False
+    # the template the instructions were copied from; cleared if that template is deleted
     source_template_id: UUID | None = Field(
         default=None,
         sa_column=Column(Uuid(), ForeignKey("prompt_template.id", ondelete="SET NULL"), nullable=True),
     )
+    # bumped on each change to a versioned field
     version: int = 1
     is_active: bool = True
 
 
 class AgentTool(SQLModel, table=True):
+    """Links an agent to a tool, with optional per-agent overrides of the tool's config."""
     __tablename__ = "agent_tool"  # type: ignore
 
     agent_id: UUID = Field(foreign_key="agent.id", primary_key=True)

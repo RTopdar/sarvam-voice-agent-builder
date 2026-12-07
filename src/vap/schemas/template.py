@@ -1,3 +1,5 @@
+"""Request and response shapes for prompt templates."""
+
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +14,7 @@ TemplateBody = Annotated[str, Field(min_length=1, max_length=20000)]
 
 
 class TemplateCreate(StrictModel):
+    """Create a reusable instruction or tone template. Names must be unique."""
     name: TemplateName
     kind: Annotated[TemplateKind, Strict(False)]
     body: TemplateBody
@@ -19,6 +22,7 @@ class TemplateCreate(StrictModel):
 
 
 class TemplateUpdate(StrictModel):
+    """Partial template update. Send at least one field; null is not accepted for any field."""
     name: TemplateName | None = None
     kind: Annotated[TemplateKind, Strict(False)] | None = None
     body: TemplateBody | None = None
@@ -34,6 +38,7 @@ class TemplateUpdate(StrictModel):
 
 
 class TemplateRead(StrictModel):
+    """A template as the API returns it."""
     model_config = ConfigDict(from_attributes=True, strict=False)
 
     id: UUID

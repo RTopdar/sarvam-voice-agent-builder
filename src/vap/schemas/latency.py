@@ -1,3 +1,5 @@
+"""Request and response shapes for latency measurements and probes."""
+
 from datetime import date
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +14,7 @@ NonNegInt = Annotated[int, Field(ge=0)]
 
 
 class LatencySampleCreate(StrictModel):
+    """One measurement to store. total_ms is required; the other timings are optional."""
     stage: Stage
     model_id: ModelId
     source: SampleSource
@@ -27,6 +30,8 @@ class LatencySampleCreate(StrictModel):
 
 
 class ProbeRequest(StrictModel):
+    """Run the latency probe against 1 to 5 models, each runs times (1 to 10). Only one probe runs at a
+    time."""
     model_ids: Annotated[list[ModelId], Field(min_length=1, max_length=5)]
     runs: Annotated[int, Field(ge=1, le=10)] = 3
 
@@ -37,6 +42,7 @@ class ProbeRequest(StrictModel):
 
 
 class GapStats(StrictModel):
+    """Response-gap percentiles, in milliseconds, for one group of turns."""
     n: int
     p50: int | None
     p90: int | None
@@ -44,6 +50,9 @@ class GapStats(StrictModel):
 
 
 class LatencyStats(StrictModel):
+    """Latency summary for one model, stage and source. over_budget is true when the 90th percentile
+    of later turns is above the response-gap budget (response-gap rows only).
+    """
     model_id: str
     stage: Stage
     source: SampleSource
@@ -63,6 +72,7 @@ class LatencyStats(StrictModel):
 
 
 class LatencyPoint(StrictModel):
+    """One day of latency for one model: median and 95th percentile time to first token."""
     day: date
     ttft_p50: int | None
     ttft_p95: int | None

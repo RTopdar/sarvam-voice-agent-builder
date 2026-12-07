@@ -1,3 +1,6 @@
+"""Conversations, turns and messages. A conversation is one call. Each turn (AgentRun) is one
+caller utterance or greeting. Messages keep only the final text."""
+
 from datetime import datetime
 from uuid import UUID
 
@@ -10,6 +13,9 @@ from vap.models.enums import Channel, MessageRole, RunStatus, TurnKind
 
 
 class Conversation(IdTimestamps, table=True):
+    """One call between a user and an app. caller_ref is the user id today and will hold a phone
+    number once telephony is added.
+    """
     __tablename__ = "conversation"  # type: ignore
 
     user_id: UUID = Field(foreign_key="user.id", index=True)
@@ -33,6 +39,7 @@ class AgentRun(IdTimestamps, table=True):
 
     conversation_id: UUID = Field(foreign_key="conversation.id", index=True, ondelete="CASCADE")
     agent_id: UUID = Field(foreign_key="agent.id")
+    # turn order within the conversation, starting at 0
     index: int
     kind: TurnKind
     interrupted: bool = False
@@ -45,6 +52,7 @@ class AgentRun(IdTimestamps, table=True):
     stt_ms: int | None = None
     llm_ttft_ms: int | None = None
     tts_ttfb_ms: int | None = None
+    # response gap: caller stops speaking to first audio byte; compared with response_gap_budget_ms
     gap_ms: int | None = None
     greet_ms: int | None = None  # greeting turn only
     error: str | None = None

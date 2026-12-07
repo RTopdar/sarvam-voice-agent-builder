@@ -1,3 +1,5 @@
+"""Request and response shapes for the price table."""
+
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -16,6 +18,9 @@ OptionalDay = Annotated[date | None, Strict(False)]
 
 
 class PriceCreate(StrictModel):
+    """Add a price row. effective_to may be left empty for a rate with no end date; it cannot be
+    earlier than effective_from.
+    """
     model_id: ModelId
     unit: Annotated[PriceUnit, Strict(False)]
     plan_tier: PlanTier
@@ -32,6 +37,8 @@ class PriceCreate(StrictModel):
 
 
 class PriceUpdate(StrictModel):
+    """Change a price's rate, end date or note. Send at least one field. The rate and the note cannot be
+    cleared."""
     inr_per_unit: InrPerUnit | None = None
     effective_to: OptionalDay = None
     source_note: str | None = None
@@ -48,6 +55,7 @@ class PriceUpdate(StrictModel):
 
 
 class PriceRead(StrictModel):
+    """A price row as the API returns it."""
     model_config = ConfigDict(from_attributes=True, strict=False)
 
     id: Annotated[UUID, Strict(False)]

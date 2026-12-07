@@ -1,3 +1,5 @@
+"""Request and response shapes for apps."""
+
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -15,6 +17,8 @@ HistoryWindow = Annotated[int, Field(ge=2, le=100)]
 
 
 class AppCreate(StrictModel):
+    """Create an app. The slug appears in URLs: 2 to 40 characters of lowercase letters, digits and
+    hyphens."""
     name: AppName
     slug: AppSlug
     general_instruction: GeneralInstruction = ""
@@ -23,6 +27,7 @@ class AppCreate(StrictModel):
 
 
 class AppUpdate(StrictModel):
+    """Partial app update. Send at least one field; null is not accepted for any field."""
     name: AppName | None = None
     general_instruction: GeneralInstruction | None = None
     default_language: LanguageCode | None = None
@@ -38,6 +43,7 @@ class AppUpdate(StrictModel):
 
 
 class AppRead(StrictModel):
+    """An app as the API returns it. ready is true when calls can start (it has an active orchestrator)."""
     model_config = ConfigDict(from_attributes=True, strict=False)
 
     id: UUID

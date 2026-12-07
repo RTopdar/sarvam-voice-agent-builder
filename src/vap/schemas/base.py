@@ -1,3 +1,5 @@
+"""Common base class for every request and response model."""
+
 from pydantic import BaseModel, ConfigDict
 
 

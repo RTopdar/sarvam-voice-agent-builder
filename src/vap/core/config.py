@@ -1,3 +1,6 @@
+"""Application settings. Values come from environment variables or a .env file in the project root.
+Settings is built once (get_settings) and is frozen after that."""
+
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -6,6 +9,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """All runtime configuration. Each field is read from the environment variable with the same name
+    (case-insensitive). Unknown keys in the .env file are rejected.
+    """
     model_config = SettingsConfigDict(env_file=".env", extra="forbid", frozen=True)
 
     env: Literal["dev", "prod"] = "dev"
@@ -21,6 +27,7 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
 
     sarvam_api_key: SecretStr | None = None
+    # picks which price rows apply when a call is costed (see seed/prices.py)
     sarvam_plan_tier: Literal["pay_as_you_go", "pro", "growth", "business"] = "pay_as_you_go"
     # a pause over ~1 s on a phone line reads as a dropped call
     response_gap_budget_ms: int = Field(default=1000, gt=0)
@@ -58,6 +65,7 @@ class Settings(BaseSettings):
     @model_validator(mode="before")
     @classmethod
     def _registration_default(cls, data: Any) -> Any:
+        """Default allow_registration from the environment: on in dev, off in prod, unless set explicitly."""
         if isinstance(data, dict) and "allow_registration" not in data:
             data = {**data, "allow_registration": data.get("env", "dev") == "dev"}
         return data
@@ -65,12 +73,14 @@ class Settings(BaseSettings):
     @field_validator("jwt_secret")
     @classmethod
     def _no_placeholder_secret(cls, value: SecretStr) -> SecretStr:
+        """Refuse to start with the placeholder JWT secret (any value containing 'change-me')."""
         if "change-me" in value.get_secret_value():
             raise ValueError("JWT_SECRET is still the placeholder; generate one with `openssl rand -hex 32`")
         return value
 
     @property
     def langfuse_enabled(self) -> bool:
+        """True only when both Langfuse keys are set and non-empty."""
         return bool(
             self.langfuse_public_key
             and self.langfuse_public_key.get_secret_value()
@@ -81,4 +91,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    """Return the shared Settings instance, created on first call."""
     return Settings()  # type: ignore[call-arg]  # fields come from env

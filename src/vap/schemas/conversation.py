@@ -1,3 +1,5 @@
+"""Response shapes for conversation history, used by the admin views and the caller's own history."""
+
 from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
@@ -8,6 +10,8 @@ from vap.schemas.base import StrictModel
 
 
 class ConversationSummary(StrictModel):
+    """One conversation in a list. cost_inr is null when any usage line has no price, so the total is
+    unknown."""
     id: UUID
     app_id: UUID
     app_name: str
@@ -24,6 +28,7 @@ class ConversationSummary(StrictModel):
 
 
 class MessageRead(StrictModel):
+    """One stored message. Only final text is kept; partial speech is never stored."""
     id: UUID
     run_id: UUID | None
     role: MessageRole
@@ -38,6 +43,7 @@ class MessageRead(StrictModel):
 
 
 class TurnRead(StrictModel):
+    """One turn with its latency, usage lines and cost."""
     id: UUID
     index: int
     kind: TurnKind
@@ -48,6 +54,7 @@ class TurnRead(StrictModel):
 
 
 class HandoffRead(StrictModel):
+    """One handoff between two agents, with the summary given and the announcement made."""
     run_id: UUID
     from_agent: str
     to_agent: str
@@ -68,6 +75,7 @@ class ToolCallRead(StrictModel):
 
 
 class ConversationDetail(StrictModel):
+    """Full history of one conversation: summary, messages, turns, handoffs and tool calls."""
     summary: ConversationSummary
     messages: list[MessageRead]
     turns: list[TurnRead]

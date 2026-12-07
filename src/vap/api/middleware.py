@@ -1,3 +1,6 @@
+"""Per-request middleware: assigns a request id, puts it and the route into the logs, optionally opens a
+Langfuse span, and logs one line per request."""
+
 import time
 from uuid import uuid4
 
@@ -7,6 +10,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 log = structlog.get_logger()
+# health and API-doc routes are left out of Langfuse tracing
 _UNTRACED = {"/health", "/docs", "/openapi.json", "/redoc"}
 
 
@@ -14,6 +18,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
     """Binds request_id to logs, logs each request, and opens a Langfuse span per request."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        # a caller may send its own id; it is echoed back so client and server logs can be matched
         request_id = request.headers.get("x-request-id") or uuid4().hex
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(

@@ -1,3 +1,5 @@
+"""Chat models as Sarvam lists them, and the options the admin UI shows with prices and warnings."""
+
 from decimal import Decimal
 from typing import Annotated
 
@@ -19,6 +21,7 @@ class ReasoningInfo(BaseModel):
 
 
 class ModelInfo(BaseModel):
+    """One chat model from Sarvam's catalog. Fields this app does not use are ignored."""
     model_config = ConfigDict(extra="ignore")
 
     id: str
@@ -32,6 +35,9 @@ class ModelInfo(BaseModel):
 
 
 class ReasoningRead(StrictModel):
+    """Reasoning settings for the admin UI: whether it can be turned off, whether it is on by default,
+    and the levels a model accepts.
+    """
     can_disable: bool | None
     default_on: bool | None
     efforts: list[str]
@@ -39,6 +45,9 @@ class ReasoningRead(StrictModel):
 
 
 class ModelOption(StrictModel):
+    """A model with its prices in rupees and any warnings for admins. stale is true when the list
+    came from an earlier fetch.
+    """
     id: str
     display_name: str
     context_length: int | None

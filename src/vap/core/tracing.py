@@ -1,3 +1,6 @@
+"""Optional Langfuse tracing. It is on only when both Langfuse keys are set. Otherwise init_tracing
+returns None and callers skip tracing."""
+
 import asyncio
 
 import structlog
@@ -9,6 +12,9 @@ log = structlog.get_logger()
 
 
 async def init_tracing(settings: Settings) -> Langfuse | None:
+    """Create the Langfuse client, or return None when keys are missing.
+    A failed auth check is logged, not raised, so the app still starts.
+    """
     if not settings.langfuse_enabled:
         log.info("tracing.disabled", reason="langfuse keys not set")
         return None
@@ -31,5 +37,6 @@ async def init_tracing(settings: Settings) -> Langfuse | None:
 
 
 async def shutdown_tracing(client: Langfuse | None) -> None:
+    """Flush pending traces and close the client. Does nothing when tracing is off."""
     if client is not None:
         await asyncio.to_thread(client.shutdown)

@@ -1,3 +1,6 @@
+"""Demo data for trying the platform, loaded by `vap seed-demo`: one fictional bank support app with a
+front-desk orchestrator and three department agents, their templates, and a Bengali agent added later."""
+
 from uuid import UUID
 
 import structlog
@@ -55,6 +58,7 @@ TEMPLATES = [
     ),
 ]
 
+# its slug is the once-only guard: the seed does nothing when this app already exists
 APP = AppCreate(
     name="Demo Bank Support",
     slug="demo-bank",
@@ -70,6 +74,7 @@ APP = AppCreate(
     history_window=20,
 )
 
+# appended to every department agent: how it hands the caller back to the front desk
 _HANDBACK = (
     "If the caller needs something outside this scope, or the issue is resolved and they have another "
     "request, hand them back to the front desk by calling transfer_to with target front-desk, "
@@ -87,6 +92,7 @@ def _agent(
     *,
     is_orchestrator: bool = False,
 ) -> AgentCreate:
+    """Build a demo agent on the bulbul:v4-flash voice with fixed sampling settings."""
     return AgentCreate(
         name=name,
         slug=slug,
@@ -100,6 +106,7 @@ def _agent(
     )
 
 
+# the first entry is the orchestrator; the rest are the departments it hands off to
 AGENTS = [
     _agent(
         "front-desk",
@@ -151,6 +158,7 @@ AGENTS = [
 ]
 
 
+# added to existing demos by seed_bengali_agent
 BENGALI_AGENT = AgentCreate(
     name="Bangla Support (বাংলা)",
     slug="bangla-support",
@@ -222,6 +230,7 @@ async def seed_bengali_agent(session: AsyncSession) -> int:
 
 
 async def _undo(session: AsyncSession, app_id: UUID, template_ids: list[UUID]) -> None:
+    """Remove a partly seeded demo: its agents, its app and the templates created with it."""
     await session.execute(delete(Agent).where(col(Agent.app_id) == app_id))
     await session.execute(delete(App).where(col(App.id) == app_id))
     await session.execute(delete(PromptTemplate).where(col(PromptTemplate.id).in_(template_ids)))

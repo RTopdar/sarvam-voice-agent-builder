@@ -1,7 +1,12 @@
+"""Retry policy for database calls. db_retry re-runs a call after a transient failure, rolling the
+session back first. Used by services and API dependencies, never by code running inside a larger
+transaction."""
+
 from tenacity import RetryCallState, retry, retry_if_exception, stop_after_attempt, wait_random_exponential
 
 from vap.core.errors import is_transient
 
+# total tries, including the first
 DB_ATTEMPTS = 3
 
 

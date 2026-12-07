@@ -1,4 +1,5 @@
-"""Start a voice call: create the user-scoped conversation for an app's orchestrator."""
+"""Start a voice call: create the conversation for an app's orchestrator and return the state the
+call pipeline needs. Called after the caller has authenticated on the voice socket."""
 
 from uuid import UUID
 
@@ -16,10 +17,14 @@ class AppNotReady(Exception):
 
 
 async def start_call(session: AsyncSession, user: User, app_id: UUID) -> CallState:
+    """Create the conversation row for this call. Raises AppNotReady if the app is missing, inactive or has
+    no active orchestrator.
+    """
     app = await get_app(session, app_id)
     if app is None or not app.is_active or app.orchestrator_agent_id is None:
         raise AppNotReady
     orch_id = app.orchestrator_agent_id
+    # the stored orchestrator must still be an active agent of this same app
     if (await orchestrator_owners(session, [orch_id])).get(orch_id) != app.id:
         raise AppNotReady
     conv = Conversation(

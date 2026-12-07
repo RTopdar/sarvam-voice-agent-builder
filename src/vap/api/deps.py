@@ -1,3 +1,6 @@
+"""Shared request dependencies: the database session, settings, the signed-in user and the superuser
+check. Routes declare these as parameters and FastAPI fills them in for each request."""
+
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -18,14 +21,17 @@ oauth2 = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
 def get_settings(request: Request) -> Settings:
+    """Settings loaded at startup (see main.py)."""
     return request.app.state.settings
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """One database session per request, closed when the request ends."""
     async with request.app.state.session_factory() as session:
         yield session
 
 
+# dependency aliases: routes take these as parameters
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -38,6 +44,9 @@ class InvalidCredentials(Exception):
 async def authenticate_access_token(
     session: AsyncSession, settings: Settings, token: str
 ) -> tuple[User, security.TokenClaims]:
+    """Validate an access token and return its user and claims.
+    Raises InvalidCredentials for a bad token, an unknown user or an inactive user.
+    """
     try:
         claims = security.decode_token(settings, token, "access")
     except (jwt.PyJWTError, ValidationError) as exc:
@@ -51,6 +60,9 @@ async def authenticate_access_token(
 async def get_current_user(
     token: Annotated[str, Depends(oauth2)], settings: SettingsDep, session: SessionDep
 ) -> User:
+    """Require a valid access token and return its user. Answers 401 otherwise.
+    Adds the user id to the log context.
+    """
     try:
         user, _ = await authenticate_access_token(session, settings, token)
     except InvalidCredentials as exc:
@@ -65,6 +77,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 async def require_superuser(user: CurrentUser) -> User:
+    """Allow only superusers. Everyone else gets 403."""
     if not user.is_superuser:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Superuser only")
     return user

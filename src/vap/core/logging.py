@@ -1,13 +1,18 @@
+"""Logging setup on top of structlog. Output is JSON in prod and human-readable text elsewhere.
+Keys whose names look like secrets are masked before anything is written."""
+
 import logging
 from collections.abc import MutableMapping
 from typing import Any
 
 import structlog
 
+# matched as substrings of the key name, so a key such as input_tokens is masked too
 _SENSITIVE = ("password", "token", "secret", "authorization", "api_key", "cookie")
 
 
 def _redact(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
+    """structlog processor: masks sensitive top-level keys in each log event."""
     for key in event_dict:
         if any(s in key.lower() for s in _SENSITIVE):
             event_dict[key] = "***"
@@ -15,6 +20,7 @@ def _redact(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMap
 
 
 def setup_logging(level: str, json_logs: bool) -> None:
+    """Configure structlog and the root logger once, at startup. json_logs selects JSON output."""
     shared: list[structlog.typing.Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,

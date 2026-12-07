@@ -1,3 +1,6 @@
+"""In-memory rate limit for sign-in and sign-up: at most 10 attempts per client IP and route within 60
+seconds. Turned off by rate_limit_enabled=false."""
+
 import time
 from collections import defaultdict, deque
 
@@ -5,12 +8,15 @@ from fastapi import HTTPException, Request, status
 
 from vap.api.deps import SettingsDep
 
+# sliding window length in seconds
 WINDOW_S = 60
+# attempts allowed per key inside one window
 MAX_HITS = 10
 
 # shortcut: per-process memory keyed by client IP, so N workers allow N x MAX_HITS and a proxy hides the real
 # IP; move to a shared store (Redis) and trusted X-Forwarded-For when running more than one process.
 _hits: dict[str, deque[float]] = defaultdict(deque)
+# idle keys are pruned once this many exist
 SWEEP_ABOVE = 1000
 
 
@@ -20,10 +26,14 @@ def _sweep(now: float) -> None:
 
 
 def reset() -> None:
+    """Forget all counters. The test suite calls this between cases."""
     _hits.clear()
 
 
 async def limit_auth(request: Request, settings: SettingsDep) -> None:
+    """Dependency for sign-in and sign-up: count this attempt, or answer 429 once the window is full.
+    Failed attempts count too.
+    """
     if not settings.rate_limit_enabled:
         return
     key = f"{request.url.path}|{request.client.host if request.client else 'unknown'}"

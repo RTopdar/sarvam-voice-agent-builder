@@ -1,3 +1,6 @@
+"""Base for database tables: every table gets a UUID primary key and created_at / updated_at
+timestamps (IdTimestamps). Times are stored with their timezone."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -7,6 +10,7 @@ from sqlmodel import Field, SQLModel
 
 
 def utcnow() -> datetime:
+    """Current time in UTC, timezone-aware. Used as the default for timestamps."""
     return datetime.now(UTC)
 
 

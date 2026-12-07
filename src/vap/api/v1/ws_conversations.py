@@ -46,6 +46,7 @@ class _Auth:
 
 
 class _Closing(Exception):  # noqa: N818
+    """Raised inside the handler to close the socket with a given close code."""
     def __init__(self, code: int) -> None:
         self.code = code
 
@@ -153,6 +154,7 @@ async def _expiry_watch(ws: WebSocket, auth: _Auth, settings: Settings) -> Outco
         if remaining > settings.auth_expiring_lead_s:
             wait = remaining - settings.auth_expiring_lead_s
         else:
+            # warn once per token, not on every pass of the loop
             if auth.warned_exp != auth.exp:
                 auth.warned_exp = auth.exp
                 await _send(ws, AuthExpiring(expires_in_s=int(remaining)))
@@ -226,6 +228,9 @@ async def _run_call(ws: WebSocket, settings: Settings, user: User, msg: AuthMsg,
 
 @router.websocket("/ws/conversations")
 async def conversations_ws(ws: WebSocket) -> None:
+    """Handle one voice call socket from accept to close. The first message must be auth. The close code
+    tells the client why the call ended.
+    """
     state = ws.app.state
     settings: Settings = state.settings
     structlog.contextvars.clear_contextvars()
@@ -233,6 +238,7 @@ async def conversations_ws(ws: WebSocket) -> None:
     code, preauth = 1011, True
     state.preauth_sockets += 1
     try:
+        # only browsers send Origin; a request without it is let through
         origin = ws.headers.get("origin")
         if origin is not None and origin not in settings.ws_allowed_origins:
             raise _Closing(4403)

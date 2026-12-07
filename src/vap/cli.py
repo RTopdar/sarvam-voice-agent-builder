@@ -1,3 +1,6 @@
+"""Operator command line. Run it as `python -m vap.cli <command>` to create or promote an admin user,
+insert the default price table, or seed the demo app. Each command opens and disposes its own engine."""
+
 import argparse
 import asyncio
 
@@ -62,6 +65,7 @@ async def _run_seed_prices() -> None:
 async def _seed_demo(session_factory: async_sessionmaker[AsyncSession]) -> dict[str, int]:
     async with session_factory() as session:
         counts = await seed_demo(session)
+        # runs on every seed so demos seeded before the Bengali agent existed get it too
         counts["agents"] += await seed_bengali_agent(session)
         return counts
 
@@ -75,10 +79,12 @@ async def _run_seed_demo() -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Parse the sub-command from argv (or the process arguments) and run it."""
     parser = argparse.ArgumentParser(prog="vap")
     commands = parser.add_subparsers(dest="command", required=True)
     admin = commands.add_parser("create-admin", help="create or promote an admin user")
     admin.add_argument("--email", required=True)
+    # passed on the command line, so it can appear in shell history and process lists
     admin.add_argument("--password", required=True)
     admin.add_argument(
         "--reset-password", action="store_true", help="also replace the password of an existing user"

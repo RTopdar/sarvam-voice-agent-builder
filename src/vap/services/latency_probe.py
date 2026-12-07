@@ -1,3 +1,6 @@
+"""Latency probe. Sends fixed prompts to a chat model through the Sarvam API, times each streamed answer
+and stores the results as samples. It runs only when an admin asks, because every run spends API quota."""
+
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
@@ -27,11 +30,15 @@ class ChunkLike(Protocol):
     additional_kwargs: dict[str, Any]
 
 
+# (model id, prompt) -> stream of chunks; a replaceable seam, so tests need no network
 ProbeStreamer = Callable[[str, str], AsyncIterator[ChunkLike]]
 
 
 @dataclass(frozen=True)
 class TimedResult:
+    """Timings of one streamed answer, in milliseconds. first_token_ms counts reasoning or content;
+    ttft_ms counts visible content only.
+    """
     first_token_ms: int | None
     ttft_ms: int | None
     total_ms: int
@@ -43,6 +50,8 @@ class TimedResult:
 async def measure_stream(
     chunks: AsyncIterator[ChunkLike], clock: Callable[[], float] = time.monotonic
 ) -> TimedResult:
+    """Consume a chat stream and time it. Speed is output tokens per second over the time after the first
+    token."""
     start = clock()
     first_token: float | None = None
     first_content: float | None = None
@@ -77,6 +86,7 @@ async def measure_stream(
 
 
 def sarvam_streamer(api_key: SecretStr | None) -> ProbeStreamer:
+    """Build a streamer backed by ChatSarvam. The key is handed to the client and never logged here."""
     def stream(model_id: str, prompt: str) -> AsyncIterator[ChunkLike]:
         # by-name kwargs via dict: the stubs only know the field aliases
         fields: dict[str, Any] = {
@@ -92,6 +102,7 @@ def sarvam_streamer(api_key: SecretStr | None) -> ProbeStreamer:
 
 
 async def _one_call(streamer: ProbeStreamer, model_id: str, prompt: str) -> LatencySampleCreate:
+    """Time one prompt. A failure becomes a failed sample rather than an exception."""
     base = {"stage": Stage.llm, "model_id": model_id, "source": SampleSource.probe}
     started = time.monotonic()
     try:
@@ -109,6 +120,9 @@ async def _one_call(streamer: ProbeStreamer, model_id: str, prompt: str) -> Late
 
 
 async def run_probe(session: AsyncSession, streamer: ProbeStreamer, model_ids: list[str], runs: int) -> None:
+    """Run every prompt the given number of times for each model, storing each result. Stops at the total
+    deadline; the session is rolled back then.
+    """
     # sequential on purpose: concurrent calls would distort each other's timings
     try:
         async with asyncio.timeout(constants.PROBE_TOTAL_TIMEOUT_S):

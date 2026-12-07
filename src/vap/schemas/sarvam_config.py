@@ -1,3 +1,5 @@
+"""Sarvam model and voice settings, as they are stored on an agent."""
+
 import re
 from typing import Annotated, Literal, Self
 
@@ -19,6 +21,9 @@ class ModelParams(StrictModel):
 
 
 class VoiceConfig(StrictModel):
+    """The agent's voice: TTS model, speaker, and optional pace, pitch and loudness.
+    pitch and loudness are accepted only for bulbul:v4-flash.
+    """
     model: Literal["bulbul:v4-flash", "bulbul:v3"]
     speaker: str
     pace: Annotated[float, Field(ge=0.5, le=2.0)] | None = None

@@ -1,3 +1,6 @@
+"""Application factory. create_app() wires logging, routes, error handlers and the
+startup/shutdown hook that owns the shared resources: database engine, Sarvam clients, tokenizer, tracing."""
+
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -21,16 +24,22 @@ from vap.voice.stubs import providers_for
 
 log = structlog.get_logger()
 
+# a slow tokenizer load is logged and skipped, not fatal at boot
 TOKENIZER_WARM_TIMEOUT_S = 10
+# timeout for the shared HTTP client that fetches the Sarvam model list
 SARVAM_HTTP_TIMEOUT_S = 5
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build the FastAPI app. Settings default to the environment (see core/config.py)."""
     settings = settings or get_settings()
     setup_logging(settings.log_level, json_logs=settings.env == "prod")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        """Open shared resources at startup and close them at shutdown.
+        A missing Sarvam key does not stop boot; voice calls then close with code 1011.
+        """
         engine = make_engine(settings.database_url)
         app.state.settings = settings
         app.state.engine = engine
@@ -50,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             log.warning("tokenizer.warm_failed", error=type(exc).__name__)
         log.info("app.started", env=settings.env)
         yield
+        # each close still runs if an earlier one raises
         try:
             await http_client.aclose()
         finally:
@@ -76,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/health", tags=["meta"])
     async def health(session: SessionDep) -> dict[str, str]:
+        """Liveness check: confirms the database answers. Reports whether tracing is on."""
         await session.execute(text("SELECT 1"))
         return {"status": "ok", "tracing": "on" if app.state.langfuse else "off"}
 

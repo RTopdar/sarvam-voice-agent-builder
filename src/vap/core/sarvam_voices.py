@@ -35,6 +35,8 @@ _LANGUAGE_NAMES = {
 
 @dataclass(frozen=True)
 class Voice:
+    """One TTS speaker option: the id sent to Sarvam, a display label, the languages it speaks and its
+    style."""
     speaker: str
     label: str
     languages: tuple[str, ...]
@@ -64,9 +66,11 @@ _BY_MODEL: dict[str, tuple[Voice, ...]] = {"bulbul:v4-flash": _V4_VOICES, "bulbu
 
 
 def voices_for(model: str, language: str | None = None) -> list[Voice]:
+    """Voices for a TTS model, optionally limited to those that speak the given language."""
     voices = _BY_MODEL[model]
     return [v for v in voices if language is None or language in v.languages]
 
 
 def is_known_speaker(model: str, speaker: str) -> bool:
+    """True if the speaker id is in the static catalog for this model."""
     return any(v.speaker == speaker for v in _BY_MODEL[model])

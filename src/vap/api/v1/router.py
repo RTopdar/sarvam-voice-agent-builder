@@ -1,3 +1,5 @@
+"""Mounts every version 1 router under /api/v1."""
+
 from fastapi import APIRouter
 
 from vap.api.v1 import admin, auth, conversations, users, ws_conversations

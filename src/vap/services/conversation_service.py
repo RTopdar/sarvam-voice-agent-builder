@@ -1,3 +1,6 @@
+"""Read side of conversation history: summaries and cost totals for the admin views and for a caller's
+own history. Builds responses from stored rows and writes nothing."""
+
 from collections import defaultdict
 from collections.abc import Sequence
 from uuid import UUID
@@ -20,14 +23,17 @@ from vap.schemas.conversation import (
 )
 from vap.services.ledger_service import sum_cost
 
+# shown when an agent id no longer resolves to a name
 UNKNOWN_AGENT = "(removed agent)"
 
 
 class ConversationNotFound(Exception):
+    """No conversation with that id, or it is not visible to the caller."""
     pass
 
 
 async def _summaries(session: AsyncSession, convs: Sequence[Conversation]) -> list[ConversationSummary]:
+    """Build summaries for many conversations with one query per table, not one per conversation."""
     if not convs:
         return []
     ids = [c.id for c in convs]
@@ -56,6 +62,7 @@ async def _summaries(session: AsyncSession, convs: Sequence[Conversation]) -> li
 async def list_conversations(
     session: AsyncSession, *, user_id: UUID | None, app_id: UUID | None, limit: int, offset: int
 ) -> list[ConversationSummary]:
+    """List conversations, newest first. user_id and app_id are optional filters; None means no filter."""
     convs = await repo.list_conversations(session, user_id=user_id, app_id=app_id, limit=limit, offset=offset)
     return await _summaries(session, convs)
 

@@ -1,3 +1,5 @@
+"""Groups every admin endpoint under /api/v1/admin. Each one requires a superuser."""
+
 from fastapi import APIRouter, Depends
 
 from vap.api.deps import require_superuser
@@ -13,6 +15,7 @@ from vap.api.v1 import (
     admin_voices,
 )
 
+# the superuser check is declared once here; every router included below inherits it
 admin_router = APIRouter(prefix="/admin", dependencies=[Depends(require_superuser)])
 admin_router.include_router(admin_templates.router)
 admin_router.include_router(admin_apps.router)

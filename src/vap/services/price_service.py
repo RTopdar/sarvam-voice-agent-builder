@@ -1,3 +1,6 @@
+"""Price table access: list, create and edit price rows, and find which rows apply on a given day.
+Costs are worked out in ledger_service, not here."""
+
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
@@ -17,14 +20,17 @@ log = structlog.get_logger()
 
 
 class PriceNotFound(Exception):
+    """No price row with that id."""
     pass
 
 
 class PriceKeyTaken(Exception):
+    """A row already exists for this model, unit, plan tier and start date."""
     pass
 
 
 class InvalidPriceWindow(Exception):
+    """The end date falls before the start date."""
     pass
 
 
@@ -32,10 +38,12 @@ class InvalidPriceWindow(Exception):
 async def list_prices(
     session: AsyncSession, model_id: str | None, plan_tier: str | None, unit: PriceUnit | None
 ) -> Sequence[Price]:
+    """List price rows, filtered by whichever of model, plan tier and unit are given."""
     return await repo.list_prices(session, model_id, plan_tier, unit)
 
 
 async def create_price(session: AsyncSession, data: PriceCreate) -> Price:
+    """Insert a price row. Raises PriceKeyTaken on a duplicate key."""
     price = Price(**data.model_dump())
     session.add(price)
     try:
@@ -53,6 +61,7 @@ async def update_price(session: AsyncSession, price_id: UUID, data: PriceUpdate)
     if price is None:
         raise PriceNotFound
     changes = data.model_dump(exclude_unset=True)
+    # check the window with the merged end date, not only the new value
     effective_to = changes.get("effective_to", price.effective_to)
     if effective_to is not None and effective_to < price.effective_from:
         raise InvalidPriceWindow
@@ -67,6 +76,9 @@ async def update_price(session: AsyncSession, price_id: UUID, data: PriceUpdate)
 async def active_price_rows(
     session: AsyncSession, model_id: str, on: date, plan_tier: str
 ) -> dict[PriceUnit, Price]:
+    """The price row for each unit that applies on the given day. If windows overlap, the one that
+    started latest wins.
+    """
     rows = await repo.active_rows(session, model_id, plan_tier, on)
     # rows are ordered by effective_from ascending, so the latest window overwrites earlier ones
     return {row.unit: row for row in rows}
@@ -75,6 +87,7 @@ async def active_price_rows(
 async def active_prices(
     session: AsyncSession, model_id: str, on: date, plan_tier: str
 ) -> dict[PriceUnit, Decimal]:
+    """Rupee rate per unit that applies on the given day. Same rule as active_price_rows."""
     rows = await active_price_rows(session, model_id, on, plan_tier)
     return {unit: row.inr_per_unit for unit, row in rows.items()}
 

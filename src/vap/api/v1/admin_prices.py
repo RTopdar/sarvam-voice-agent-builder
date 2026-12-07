@@ -1,3 +1,5 @@
+"""Admin endpoints for the price table."""
+
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -17,12 +19,15 @@ async def list_prices(
     plan_tier: PlanTier | None = None,
     unit: PriceUnit | None = None,
 ) -> list[PriceRead]:
+    """List price rows, optionally filtered by model, plan tier or unit."""
     rows = await service.list_prices(session, model_id, plan_tier, unit)
     return [PriceRead.model_validate(row) for row in rows]
 
 
 @router.post("", response_model=PriceRead, status_code=status.HTTP_201_CREATED)
 async def create_price(data: PriceCreate, session: SessionDep) -> PriceRead:
+    """Add a price row. Answers 409 when a row already exists for the same model, unit, tier and start
+    date."""
     try:
         price = await service.create_price(session, data)
     except service.PriceKeyTaken as exc:
@@ -32,6 +37,7 @@ async def create_price(data: PriceCreate, session: SessionDep) -> PriceRead:
 
 @router.patch("/{price_id}", response_model=PriceRead)
 async def update_price(price_id: UUID, data: PriceUpdate, session: SessionDep) -> PriceRead:
+    """Change a price's rate, end date or note. Answers 422 when the end date is before the start date."""
     try:
         price = await service.update_price(session, price_id, data)
     except service.PriceNotFound as exc:

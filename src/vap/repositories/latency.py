@@ -1,3 +1,5 @@
+"""Queries on latency samples."""
+
 from collections.abc import Sequence
 from datetime import timedelta
 
@@ -19,6 +21,7 @@ async def recent_samples(
     stage: Stage | None,
     days: int,
 ) -> Sequence[LatencySample]:
+    """Samples from the last `days` days, newest first. Only the newest WINDOW_CAP rows are kept per group."""
     # newest WINDOW_CAP rows per (model, stage, source), so a busy group cannot starve the others
     rank = func.row_number().over(
         partition_by=(col(LatencySample.model_id), col(LatencySample.stage), col(LatencySample.source)),
