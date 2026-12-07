@@ -1,0 +1,231 @@
+"""Audio-in relay: VAD gate -> STT with lazy connect, in-order buffering and one reconnect (D-STT-2/3/4)."""
+
+import asyncio
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import suppress
+from dataclasses import dataclass
+
+import structlog
+
+from vap.voice.protocols import SttClosed, SttConfig, SttFactory, SttFinal, SttPartial, SttSession
+from vap.voice.vad import SpeechAudio, SpeechEnded, SpeechStarted, VadGate
+
+log = structlog.get_logger()
+
+RETRIES_PER_UTTERANCE = 1
+
+
+@dataclass(frozen=True)
+class SpeechBegan:
+    at_ms: int
+
+
+@dataclass(frozen=True)
+class SpeechFinished:
+    at_ms: int
+    last_voice_ms: int
+
+
+@dataclass(frozen=True)
+class Partial:
+    utterance_id: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Final:
+    utterance_id: int
+    text: str
+    language: str | None
+    eos_to_final_ms: int
+
+
+@dataclass(frozen=True)
+class SttFailed:
+    reason: str
+
+
+InEvent = SpeechBegan | SpeechFinished | Partial | Final | SttFailed
+
+
+class AudioIn:
+    """push() never waits on the network: a worker task connects and sends the utterance buffer in order."""
+
+    def __init__(
+        self,
+        vad: VadGate,
+        stt_factory: SttFactory,
+        cfg: SttConfig,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._vad, self._factory, self._cfg, self._clock = vad, stt_factory, cfg, clock
+        self._out: asyncio.Queue[InEvent | None] = asyncio.Queue()
+        self._session: SttSession | None = None
+        self._reader: asyncio.Task[None] | None = None
+        self._worker: asyncio.Task[None] | None = None
+        self._wake, self._idle = asyncio.Event(), asyncio.Event()
+        self._idle.set()
+        self._stopping = False
+        self._forwarded_bytes = 0
+        self._billed: float | None = None
+        self._reset_utterance()
+
+    def _reset_utterance(self) -> None:
+        # caller audio lives only here, from speech start until its final; never logged or persisted
+        self._utt: list[bytes] = []
+        self._open = self._ending = self._begun = self._end_sent = False
+        self._sent = self._retries = 0
+        self._eos_at = 0.0
+
+    @property
+    def forwarded_ms(self) -> int:
+        return self._forwarded_bytes * 1000 // (2 * self._cfg.sample_rate)
+
+    @property
+    def buffered_bytes(self) -> int:
+        return sum(map(len, self._utt))
+
+    @property
+    def in_speech(self) -> bool:
+        return self._vad.in_speech
+
+    @property
+    def speech_ms(self) -> int:
+        return self._vad.speech_ms
+
+    async def push(self, pcm: bytes) -> None:
+        for ev in self._vad.push(pcm):
+            match ev:
+                case SpeechStarted():
+                    self._reset_utterance()
+                    self._utt, self._open = [ev.preroll], True
+                    self._out.put_nowait(SpeechBegan(ev.at_ms))
+                case SpeechAudio():
+                    self._utt.append(ev.pcm)
+                case SpeechEnded():
+                    self._ending = True
+                    self._out.put_nowait(SpeechFinished(ev.at_ms, ev.last_voice_ms))
+            self._signal()
+
+    async def events(self) -> AsyncIterator[InEvent]:
+        while (ev := await self._out.get()) is not None:
+            yield ev
+
+    async def drain(self) -> None:
+        """Wait until everything gated so far has been handed to the STT session."""
+        await self._idle.wait()
+
+    async def close(self) -> float | None:
+        # shortcut: the gate has no end-of-stream flush, so a speech still open here is ended by us
+        if self._open and not self._ending:
+            self._ending = True
+            self._signal()
+        await self._idle.wait()
+        self._stopping = True
+        self._wake.set()
+        if self._worker is not None:
+            await self._worker
+        reader = self._reader
+        await self._drop_session()
+        if reader is not None:
+            with suppress(asyncio.CancelledError):
+                await reader
+        self._out.put_nowait(None)
+        return self._billed
+
+    def _signal(self) -> None:
+        if self._worker is None:
+            self._worker = asyncio.create_task(self._run())
+        self._idle.clear()
+        self._wake.set()
+
+    def _has_work(self) -> bool:
+        if not self._open:
+            return False
+        return not self._begun or self._sent < len(self._utt) or (self._ending and not self._end_sent)
+
+    async def _run(self) -> None:
+        while True:
+            await self._wake.wait()
+            self._wake.clear()
+            if self._stopping:
+                return
+            try:
+                await self._pump()
+            except Exception as exc:  # noqa: BLE001 - any provider failure takes the retry path
+                await self._drop_session()
+                await self._fail(type(exc).__name__)
+            if not self._has_work():
+                self._idle.set()
+
+    async def _pump(self) -> None:
+        if not self._open:
+            return
+        if not self._begun:
+            session = await self._session_ready()
+            await session.begin_utterance()
+            self._begun, self._sent, self._end_sent = True, 0, False
+        session = self._session
+        assert session is not None  # noqa: S101 - set by _session_ready
+        while self._begun and self._sent < len(self._utt):
+            chunk = self._utt[self._sent]
+            self._sent += 1
+            await session.send_audio(chunk)
+            self._forwarded_bytes += len(chunk)
+        if self._begun and self._ending and not self._end_sent:
+            self._end_sent, self._eos_at = True, self._clock()
+            await session.end_utterance()
+
+    async def _session_ready(self) -> SttSession:
+        if self._session is None or self._session.closed:
+            await self._drop_session()
+            self._session = await self._factory(self._cfg)
+            self._reader = asyncio.create_task(self._read(self._session))
+        return self._session
+
+    async def _drop_session(self) -> None:
+        session, self._session = self._session, None
+        if session is not None:
+            with suppress(Exception):
+                await session.close()
+
+    async def _read(self, session: SttSession) -> None:
+        async for ev in session.events():
+            match ev:
+                case SttPartial():
+                    self._out.put_nowait(Partial(ev.utterance_id, ev.text))
+                case SttFinal():
+                    self._on_final(ev)
+                case SttClosed():
+                    await self._on_closed(ev)
+
+    def _on_final(self, ev: SttFinal) -> None:
+        eos_ms = max(0, round((self._clock() - self._eos_at) * 1000))
+        if self._end_sent:
+            self._reset_utterance()
+        if not ev.text.strip():
+            log.info("stt_empty_final_dropped", utterance_id=ev.utterance_id)
+            return
+        self._out.put_nowait(Final(ev.utterance_id, ev.text, ev.language, eos_ms))
+
+    async def _on_closed(self, ev: SttClosed) -> None:
+        if ev.billed_audio_s is not None:
+            self._billed = (self._billed or 0.0) + ev.billed_audio_s
+        if self._open and not self._stopping:
+            await self._fail(ev.error or "stt_closed")
+
+    async def _fail(self, reason: str) -> None:
+        if not self._open:
+            return
+        log.warning("stt_utterance_failed", reason=reason, retries=self._retries)
+        if self._retries < RETRIES_PER_UTTERANCE:
+            # the whole utterance buffer is resent on the next connection
+            self._retries += 1
+            self._begun = self._end_sent = False
+            self._signal()
+            return
+        self._out.put_nowait(SttFailed(reason))
+        self._reset_utterance()
+        if not self._has_work():
+            self._idle.set()

@@ -74,6 +74,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [service_runtime_prompt](/doc/feature/service_runtime_prompt.md) — per-call prompt layering, department roster, history window
 - [runtime_handoff_tools](/doc/feature/runtime_handoff_tools.md) — transfer_to tool, guarded idempotent tools, call limits
 - [runtime_llm_turn](/doc/feature/runtime_llm_turn.md) — streamed LLM turn: reasoning split, usage, handoff detection
+- [voice_audio_in](/doc/feature/voice_audio_in.md) — VAD-gated STT relay: lazy connect, buffering, one reconnect
 - [service_ledger](/doc/feature/service_ledger.md) — INR cost computation and usage ledger
 - [service_latency_probe](/doc/feature/service_latency_probe.md) — streamed TTFT probes
 - [api_deps](/doc/feature/api_deps.md) — session, settings, current user
