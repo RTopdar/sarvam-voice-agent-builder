@@ -182,3 +182,50 @@ async def test_all_entries_malformed_does_not_overwrite_good_cache() -> None:
     assert len(result.models) == 4
     with pytest.raises(CatalogUnavailable):
         await make(Upstream(body=up.body)).get()
+
+
+@pytest.fixture
+def _fast_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tenacity import wait_none
+
+    monkeypatch.setattr(ModelCatalog._fetch.retry, "wait", wait_none())  # type: ignore[attr-defined]  # noqa: SLF001
+
+
+@pytest.mark.usefixtures("_fast_retry")
+async def test_fetch_retries_once_on_5xx_then_succeeds() -> None:
+    upstream = Upstream()
+    responses = iter([httpx.Response(503), httpx.Response(200, json=PAYLOAD)])
+
+    async def flaky(request: httpx.Request) -> httpx.Response:
+        upstream.calls += 1
+        return next(responses)
+
+    catalog = ModelCatalog(httpx.AsyncClient(transport=httpx.MockTransport(flaky)))
+    assert (await catalog.get()).stale is False
+    assert upstream.calls == 2
+
+
+@pytest.mark.usefixtures("_fast_retry")
+async def test_fetch_retries_transport_error_then_serves_stale_cache() -> None:
+    upstream = Upstream()
+    now = [0.0]
+    catalog = make(upstream, clock=lambda: now[0])
+    await catalog.get()
+    calls = upstream.calls
+
+    async def down(request: httpx.Request) -> httpx.Response:
+        upstream.calls += 1
+        raise httpx.ConnectError("down")
+
+    catalog._client = httpx.AsyncClient(transport=httpx.MockTransport(down))  # noqa: SLF001
+    now[0] = 10_000
+    assert (await catalog.get()).stale is True
+    assert upstream.calls - calls == 2
+
+
+@pytest.mark.usefixtures("_fast_retry")
+async def test_fetch_does_not_retry_4xx() -> None:
+    upstream = Upstream(status=404, body={})
+    with pytest.raises(CatalogUnavailable):
+        await make(upstream).get()
+    assert upstream.calls == 1

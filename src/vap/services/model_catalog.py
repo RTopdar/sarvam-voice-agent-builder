@@ -8,6 +8,7 @@ import httpx
 import structlog
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from vap.core.config import Settings
 from vap.models.enums import PriceUnit
@@ -20,6 +21,12 @@ MODELS_URL = "https://api.sarvam.ai/v2/models"
 REASONING_WARNING = (
     "Reasoning is on by default: reasoning tokens are billed as output and add thinking time."
 )
+
+
+def _is_transient_http(exc: BaseException) -> bool:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code >= 500
+    return isinstance(exc, httpx.TransportError)
 
 
 class CatalogUnavailable(Exception):
@@ -88,6 +95,12 @@ class ModelCatalog:
             self._generation += 1
             return CatalogResult(models, stale=False)
 
+    @retry(
+        retry=retry_if_exception(_is_transient_http),
+        stop=stop_after_attempt(2),
+        wait=wait_exponential(multiplier=0.3, max=2),
+        reraise=True,
+    )
     async def _fetch(self) -> list[ModelInfo]:
         response = await self._client.get(MODELS_URL)
         response.raise_for_status()
