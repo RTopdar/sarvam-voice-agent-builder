@@ -50,7 +50,7 @@ it("summary shows best p50 and worst p90", async () => {
 it("empty state shown with no samples", async () => {
   stubApi({ ...base, "GET /admin/latency": () => json([]) });
   mount();
-  expect(await screen.findByText(/run a probe to get measured numbers now/i)).toBeInTheDocument();
+  expect(await screen.findByText(/numbers appear after you make a call from talk to an agent/i)).toBeInTheDocument();
   expect(screen.getByText(/not vendor-advertised numbers/)).toBeInTheDocument();
 });
 

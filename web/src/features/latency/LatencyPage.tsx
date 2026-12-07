@@ -78,7 +78,7 @@ export default function LatencyPage() {
         {latency.isLoading && <><Summary rows={[]} gapRows={[]} loading /><CardSkeleton rows={2} /></>}
         {latency.data && rows.length === 0 ? (
           <EmptyState icon={<Speed />} title="No latency samples yet"
-            body="Live conversation data appears once voice calls run (plans 2-3); run a probe to get measured numbers now." />
+            body="Numbers appear after you make a call from Talk to an agent. To get measured numbers now, run a probe." />
         ) : latency.data && (
           <>
             <Summary rows={rows} gapRows={gap.data ?? []} />

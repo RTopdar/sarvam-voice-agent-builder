@@ -51,7 +51,8 @@ const CLOSE_MESSAGES: Record<number, string> = {
 };
 // Only a dropped network is worth retrying: every other close may already have created a conversation.
 const NETWORK_CLOSES = new Set([1001, 1006, 1015]);
-const NORMAL_ENDS: Record<number, string> = { 1000: "Call ended.", 4000: "Call reached its maximum length.", 4001: "Call ended after silence." };
+export const CALL_ENDED_TEXT = "Call ended.";
+const NORMAL_ENDS: Record<number, string> = { 1000: CALL_ENDED_TEXT, 4000: "Call reached its maximum length.", 4001: "Call ended after silence." };
 
 /** User-facing text for a failed microphone request, chosen by the DOMException name. */
 export function micErrorMessage(e: unknown): string {

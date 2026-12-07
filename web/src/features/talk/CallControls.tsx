@@ -2,7 +2,7 @@
 import Mic from "@mui/icons-material/Mic";
 import CallEnd from "@mui/icons-material/CallEnd";
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
-import type { CallState } from "./callController";
+import { CALL_ENDED_TEXT, type CallState } from "./callController";
 import { MicMeter, type LevelStore } from "./MicMeter";
 import type { Phase } from "./useCall";
 
@@ -36,7 +36,7 @@ export function CallControls({ call, phase, level, elapsed, maxCallS, canStart, 
       )}
       {!inCall && !canStart && startHint && <Typography variant="body2" color="text.secondary">{startHint}</Typography>}
       <Typography role="status" variant="h3" component="p">{statusText(call, phase)}</Typography>
-      {call.status === "idle" && call.endedReason && call.endedReason !== "Call ended." && (
+      {call.status === "idle" && call.endedReason && call.endedReason !== CALL_ENDED_TEXT && (
         <Typography variant="body2" color="text.secondary">{call.endedReason}</Typography>
       )}
       {notice && <Alert severity="warning" sx={{ maxWidth: 560 }}>{notice}</Alert>}
