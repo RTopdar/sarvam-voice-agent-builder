@@ -55,12 +55,17 @@ class SarvamTtsSession:
         self._ws: Any = None
         self._stack = AsyncExitStack()
         self._tasks: list[asyncio.Task[None]] = []
+        self._opening: asyncio.Task[Any] | None = None
         self._pending = 0  # flushed sentences still waiting for their completion event
+
+    def prewarm(self) -> None:
+        """Connect now, so it overlaps the LLM's time to first token; the first speak() waits for it."""
+        self._opening = asyncio.create_task(self._open())
 
     async def speak(self, text: str) -> None:
         if len(text) >= MAX_TTS_CHARS:
             raise ValueError(f"tts text must be under {MAX_TTS_CHARS} chars, got {len(text)}")
-        ws = self._ws or await self._open()
+        ws = await self._ready()
         self._pending += 1  # before the awaits: the completion event can race the return
         try:
             await ws.convert(text)
@@ -70,6 +75,7 @@ class SarvamTtsSession:
             raise
 
     async def reconfigure(self, cfg: TtsConfig) -> None:
+        await self._abort_prewarm()
         await self._drop()
         self._cfg = cfg
         self._queue.put_nowait(None)  # ends iterators on the old queue; stale audio must not play
@@ -81,8 +87,22 @@ class SarvamTtsSession:
             yield ev
 
     async def close(self) -> None:
+        await self._abort_prewarm()
         await self._drop()
         self._queue.put_nowait(None)
+
+    async def _ready(self) -> Any:
+        opening, self._opening = self._opening, None
+        if opening is not None:
+            await opening  # a failed prewarm surfaces here
+        return self._ws or await self._open()
+
+    async def _abort_prewarm(self) -> None:
+        """Not part of _drop(): _open() calls that, from inside the prewarm task."""
+        opening, self._opening = self._opening, None
+        if opening is not None:
+            opening.cancel()
+            await asyncio.gather(opening, return_exceptions=True)
 
     async def _open(self) -> Any:
         await self._drop()
@@ -142,6 +162,8 @@ def sarvam_tts_factory(api_key: SecretStr, connect: Connect | None = None) -> Tt
     use = connect or _sdk_connect(AsyncSarvamAI(api_subscription_key=api_key.get_secret_value()))
 
     async def factory(cfg: TtsConfig) -> TtsSession:
-        return SarvamTtsSession(cfg, use)
+        session = SarvamTtsSession(cfg, use)
+        session.prewarm()
+        return session
 
     return factory

@@ -17,7 +17,7 @@ status: stable
 
 ## TTS: [sarvam_tts](/src/vap/voice/sarvam_tts.py)
 
-`linear16` at `tts_sample_rate`, `send_completion_event=True`, `flush()` after every `speak` (D-TTS-1/4/6). `speak` raises `ValueError` at 500 chars or more. One socket per session, pinged every 30 s. `reconfigure(cfg)` drops the socket, ends running `audio()` iterators and reconnects lazily: use it for a handoff voice change (D-TTS-3) and barge-in (D-TTS-5); call `audio()` again afterwards. A dead socket or provider error with sentences pending emits one `TtsFailed(reason)`; the pipeline reports `ErrorEv(tts_failed)` and ends the turn.
+`linear16` at `tts_sample_rate`, `send_completion_event=True`, `flush()` after every `speak` (D-TTS-1/4/6). `speak` raises `ValueError` at 500 chars or more. One socket per session, pinged every 30 s. The factory starts the connect immediately (`prewarm`), so it overlaps the LLM's time to first token; `close`/`reconfigure` cancel an unfinished one. `reconfigure(cfg)` drops the socket, ends running `audio()` iterators and reconnects lazily: use it for a handoff voice change (D-TTS-3) and barge-in (D-TTS-5); call `audio()` again afterwards. A dead socket or provider error with sentences pending emits one `TtsFailed(reason)`; the pipeline reports `ErrorEv(tts_failed)` and ends the turn.
 
 ## Connect retry
 

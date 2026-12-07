@@ -30,7 +30,7 @@ from vap.voice.protocols import (
     tts_config_for,
 )
 from vap.voice.sarvam_stt import SarvamSttSession
-from vap.voice.sarvam_tts import SarvamTtsSession
+from vap.voice.sarvam_tts import SarvamTtsSession, sarvam_tts_factory
 from vap.voice.stubs import StubStt, StubTts, providers_for
 
 
@@ -402,3 +402,52 @@ async def test_stub_tts_reconfigure_ends_running_audio_iterator():
     await tts.reconfigure(CFG)
     async with asyncio.timeout(2):
         assert await consumer == []
+
+
+async def test_tts_factory_connects_ahead_of_the_first_sentence():
+    ws = FakeTtsSocket()
+    connect, attempts = flaky_connect(ws)
+    s = await sarvam_tts_factory(SecretStr("k"), connect)(CFG)
+    await asyncio.sleep(0.01)
+    assert len(attempts) == 1 and [n for n, _ in ws.sent] == ["configure"]
+    await s.speak("Hi.")
+    assert len(attempts) == 1
+    await s.close()
+
+
+@pytest.mark.parametrize("stop", ["close", "reconfigure"])
+async def test_tts_stopping_mid_prewarm_cancels_the_old_connect(stop: str):
+    cancelled, opened = asyncio.Event(), []
+
+    @asynccontextmanager
+    async def connect(cfg: TtsConfig):
+        if not cancelled.is_set():
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+        opened.append(cfg.speaker)
+        yield FakeTtsSocket()
+
+    s = await sarvam_tts_factory(SecretStr("k"), connect)(CFG)
+    await asyncio.sleep(0.01)
+    async with asyncio.timeout(2):
+        if stop == "close":
+            await s.close()
+        else:
+            await s.reconfigure(TtsConfig("bulbul:v4-flash", "aparna_hi_customer", "hi-IN", 24000))
+            await s.speak("Namaste.")
+            await s.close()
+    assert cancelled.is_set() and opened == ([] if stop == "close" else ["aparna_hi_customer"])
+
+
+@pytest.mark.usefixtures("no_backoff")
+async def test_tts_failed_prewarm_surfaces_at_the_first_sentence():
+    connect, attempts = flaky_connect(FakeTtsSocket(), *[ConnectionError()] * 3)
+    s = await sarvam_tts_factory(SecretStr("k"), connect)(CFG)
+    await asyncio.sleep(0.01)
+    with pytest.raises(ConnectionError):
+        await s.speak("Hi.")
+    assert len(attempts) == 3
+    await s.close()
