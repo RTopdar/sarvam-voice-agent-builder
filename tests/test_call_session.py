@@ -10,6 +10,7 @@ from tests.fakes.pipeline import SpyChat, greeting_input, make_rig
 from vap.core.config import get_settings
 from vap.models import AgentRun, Conversation, Message, UsageEvent
 from vap.models.enums import Stage
+from vap.runtime import pipeline
 from vap.runtime.call_session import CallSession
 from vap.runtime.events import (
     AudioStart,
@@ -150,8 +151,28 @@ async def test_barge_in_cancels_turn_and_sends_audio_stop(session_factory) -> No
     await call.speak(12)
     await call.until(lambda: bool(call.kinds(AudioStop)))
     stop = call.kinds(AudioStop)[0]
-    assert stop.reason == "barge_in" and call.sent[-1] is stop
+    assert stop.reason == "barge_in"
+    assert not [e for e in call.sent[call.sent.index(stop) + 1 :] if isinstance(e, bytes)]
     assert not call.kinds(CallEnded)
+    await call.session.end("client_end")
+
+
+async def test_audio_stop_does_not_wait_for_the_cancelled_turn_to_be_saved(session_factory, monkeypatch) -> None:
+    release, real = asyncio.Event(), pipeline._persist  # noqa: SLF001
+
+    async def slow_persist(deps, turn, result):  # type: ignore[no-untyped-def]
+        await release.wait()
+        return await real(deps, turn, result)
+
+    monkeypatch.setattr(pipeline, "_persist", slow_persist)
+    call = await _barge_in_call(session_factory)
+    speaking = asyncio.create_task(call.speak(12))
+    await call.until(lambda: bool(call.kinds(AudioStop)))
+    assert call.session.turn_running  # still saving, but the client has already been told to stop
+    release.set()
+    await speaking
+    assert not call.session.turn_running
+    assert [e.reason for e in call.kinds(AudioStop)] == ["barge_in"]
     await call.session.end("client_end")
 
 

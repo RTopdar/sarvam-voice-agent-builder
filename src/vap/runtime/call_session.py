@@ -164,18 +164,23 @@ class CallSession:
     def _agent_busy(self) -> bool:
         return self.turn_running or self._clock() < self._playing_until
 
-    async def _cancel_turn(self) -> None:
+    def _stop_turn(self) -> "asyncio.Task[None] | None":
         task = self._turn
-        if task is not None and not task.done():
-            task.cancel()
-        if task is not None:
+        if task is not None and not task.done() and not task.cancelling():
+            task.cancel()  # once: a second cancel would hit the turn's own cleanup
+        return task
+
+    async def _cancel_turn(self) -> None:
+        if task := self._stop_turn():
             await asyncio.wait([task])
 
     async def _interrupt(self) -> None:
-        await self._cancel_turn()
+        task = self._stop_turn()
         self._playing_until = 0.0
-        if self._turn_id is not None:
+        if self._turn_id is not None:  # first: closing TTS and saving must not keep the agent talking
             await self._send(AudioStop(turn_id=self._turn_id, reason="barge_in"))
+        if task is not None:
+            await asyncio.wait([task])  # the next turn needs this one's history
 
     async def _read_events(self) -> None:
         try:
