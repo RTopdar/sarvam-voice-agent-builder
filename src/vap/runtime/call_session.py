@@ -28,6 +28,7 @@ from vap.runtime.events import (
     TranscriptPartial,
 )
 from vap.runtime.pipeline import CallState, TurnDeps, TurnInput, run_turn
+from vap.runtime.turn_store import record_stt_remainder
 from vap.voice.audio_in import AudioIn, Final, Partial, SpeechBegan, SpeechFinished, SttFailed
 
 log = structlog.get_logger()
@@ -46,6 +47,7 @@ class CallSession:
         self._turn_id: UUID | None = None
         self._playing_until = 0.0
         self._billed_ms = 0
+        self._last_run_id: UUID | None = None  # unlike _turn_id, survives the next turn's start
         self._speech_end_at = 0.0
         self._eos_ms: int | None = None
         self._background: list[asyncio.Task[None]] = []
@@ -94,8 +96,10 @@ class CallSession:
             task.cancel()
         try:
             await self._cancel_turn()  # run_turn persists the cut-off turn itself
+            billed_s = None
             with contextlib.suppress(Exception):
-                await self._audio_in.close()
+                billed_s = await self._audio_in.close()
+            await self._record_stt_remainder(billed_s)
             await self._record_end(reason)
             await self._send_quietly(CallEnded(reason=cast("CallReason", reason)))
         finally:
@@ -107,6 +111,21 @@ class CallSession:
             await self._send(ev)
         except Exception as exc:  # noqa: BLE001  # the client is gone; nothing else to tell it
             log.warning("call.send_failed", error=type(exc).__name__)
+
+    async def _record_stt_remainder(self, billed_s: float | None) -> None:
+        """Audio sent after the last final transcript belongs to no turn input: bill it to the last turn."""
+        # max: a socket that died without session.end is missing from the billed seconds
+        total = max(round((billed_s or 0) * MS), self._audio_in.forwarded_ms)
+        remainder = total - self._billed_ms
+        if remainder <= 0 or self._last_run_id is None:
+            return
+        try:
+            async with self._deps.session_factory() as db:
+                await record_stt_remainder(
+                    db, self._deps.settings, self._last_run_id, remainder, estimated=billed_s is None
+                )
+        except Exception as exc:  # noqa: BLE001  # the call is over either way
+            log.error("call.record_stt_failed", error=type(exc).__name__, audio_ms=remainder)
 
     async def _record_end(self, reason: str) -> None:
         try:
@@ -134,7 +153,7 @@ class CallSession:
                         now = self._clock()
                         self._playing_until = max(self._playing_until, now) + len(ev) / PCM16_BYTES / rate
                     elif isinstance(ev, AudioStart):
-                        self._turn_id = ev.turn_id
+                        self._turn_id = self._last_run_id = ev.turn_id
                     await self._send(ev)
         except Exception as exc:  # noqa: BLE001  # one bad turn must not hang or kill the call
             log.error("call.turn_failed", error=type(exc).__name__)

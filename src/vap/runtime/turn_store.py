@@ -103,6 +103,17 @@ async def open_turn(session: AsyncSession, state: CallState, inp: TurnInput) -> 
     return turn
 
 
+async def record_stt_remainder(
+    session: AsyncSession, settings: Settings, run_id: UUID, audio_ms: int, *, estimated: bool
+) -> None:
+    if (turn := await session.get(AgentRun, run_id)) is None:
+        return
+    units = Units(audio_ms=audio_ms)
+    rec = UsageRecord(turn.conversation_id, run_id, turn.agent_id, Stage.stt, STT_MODEL, units, estimated)
+    await record_usage(session, settings, rec)
+    await session.commit()
+
+
 def _llm_units(seg: Segment) -> tuple[Units, bool]:
     if seg.done:
         return seg.done.units, seg.done.estimated

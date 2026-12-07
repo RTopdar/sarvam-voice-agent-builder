@@ -22,7 +22,7 @@ from vap.runtime.events import (
     TurnDone,
 )
 from vap.voice.audio_in import AudioIn
-from vap.voice.protocols import SttConfig, SttSession
+from vap.voice.protocols import SttClosed, SttConfig, SttSession
 from vap.voice.stubs import StubStt
 from vap.voice.vad import FRAME_BYTES, VadConfig, VadGate
 
@@ -313,3 +313,36 @@ async def test_long_agent_monologue_is_not_idle(session_factory) -> None:
     await asyncio.sleep(1.5)  # the turn is still running: the agent is talking, not the caller
     assert not call.kinds(CallEnded) and call.session.turn_running
     await call.session.end("client_end")
+
+
+class BillingStt(StubStt):
+    async def close(self) -> None:
+        self._queue.put_nowait(SttClosed(1.5, None))
+        await super().close()
+
+
+async def _stt_rows_after_unfinished_speech(session_factory, stt_cls) -> tuple[Call, list[UsageEvent]]:  # type: ignore[no-untyped-def]
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory, stt_cls=stt_cls)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.clock.now += 60
+    call.talk(0, 12)
+    await call.speak(12)  # hang up mid-sentence: no final transcript, so no turn carries this audio
+    await call.session.end("client_end")
+    async with session_factory() as s:
+        rows = (await s.execute(select(UsageEvent).where(col(UsageEvent.stage) == Stage.stt))).scalars().all()
+    return call, list(rows)
+
+
+async def test_end_bills_stt_audio_after_the_last_final(session_factory) -> None:
+    call, rows = await _stt_rows_after_unfinished_speech(session_factory, StubStt)
+    forwarded = call.session._audio_in.forwarded_ms  # noqa: SLF001
+    assert forwarded > 0
+    assert [(r.audio_ms, r.estimated) for r in rows] == [(forwarded, True)]
+    assert rows[0].cost_inr is not None
+
+
+async def test_end_bills_the_provider_reported_stt_seconds(session_factory) -> None:
+    _, rows = await _stt_rows_after_unfinished_speech(session_factory, BillingStt)
+    assert [(r.audio_ms, r.estimated) for r in rows] == [(1500, False)]
