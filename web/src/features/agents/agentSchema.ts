@@ -5,8 +5,6 @@ import type { Agent, AgentCreate, AgentUpdate, ModelOption, ModelParams } from "
 
 export const SLUG_RE = /^[a-z0-9-]{2,40}$/;
 export const SLUG_MESSAGE = "Use 2-40 lowercase letters, digits and hyphens";
-const V4_SPEAKER = /^[a-z]+_[a-z]{2,4}_[a-z]+$/;
-const V3_SPEAKER = /^[a-z]+$/;
 const num = (min: number, max: number) => z.number().min(min, `Min ${min}`).max(max, `Max ${max}`).nullable();
 
 const voice = z
@@ -19,8 +17,6 @@ const voice = z
   })
   .superRefine((v, ctx) => {
     const v4 = v.model === "bulbul:v4-flash";
-    if (v.speaker && !(v4 ? V4_SPEAKER : V3_SPEAKER).test(v.speaker))
-      ctx.addIssue({ code: "custom", path: ["speaker"], message: v4 ? "v4 speakers look like name_xx_style (e.g. simran_en_customer)" : "v3 speakers are a single lowercase word" });
     if (!v4 && v.pitch != null) ctx.addIssue({ code: "custom", path: ["pitch"], message: "Pitch is only supported on v4" });
     if (!v4 && v.loudness != null) ctx.addIssue({ code: "custom", path: ["loudness"], message: "Loudness is only supported on v4" });
   });

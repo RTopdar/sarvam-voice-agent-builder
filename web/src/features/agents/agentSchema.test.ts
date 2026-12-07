@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { emptyAgent, toCreate, toUpdate } from "./agentSchema";
+import { agentSchema, emptyAgent, toCreate, toUpdate } from "./agentSchema";
 
 const form = {
   ...emptyAgent, name: "N", slug: "n-1", instructions: "text",
@@ -27,4 +27,11 @@ it("toCreate sends empty text plus template id only when text equals the templat
   expect(same).toMatchObject({ instructions: "", instructions_template_id: "t1" });
   const edited = toCreate({ ...form, instructions: "Hello!", instructions_template_id: "t1" }, true, body);
   expect(edited).toMatchObject({ instructions: "Hello!", instructions_template_id: null });
+});
+
+it("accepts any non-empty catalog speaker; the server validates it", () => {
+  for (const speaker of ["ashwin_en_sports_energetic", "simran_enhi_banking_expressive"]) {
+    expect(agentSchema.safeParse({ ...form, voice: { ...form.voice, speaker } }).success).toBe(true);
+  }
+  expect(agentSchema.safeParse({ ...form, voice: { ...form.voice, speaker: "" } }).success).toBe(false);
 });
