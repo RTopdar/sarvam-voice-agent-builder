@@ -16,7 +16,8 @@ Events from `events()`: `SpeechBegan`, `SpeechFinished`, `Partial`, `Final` (wit
 - Disconnect mid-utterance: reconnect once and resend the whole buffered utterance (both sends count in `forwarded_ms`); a second failure emits `SttFailed`.
 - `forwarded_ms` is the audio actually sent, the STT billing unit. `close()` returns billed seconds from Sarvam. Live check: billed 6.24 s equals forwarded 6240 ms.
 - The buffer holds caller audio only until the final arrives, is never logged or persisted.
-- `close()` ends a still-open speech itself (the gate has no end-of-stream flush).
+- `close()` ends a still-open speech itself (the gate has no end-of-stream flush). `abort()` is for a `close()` that timed out: it cancels the tasks without waiting for the provider.
+- Limit: one utterance buffers at most `MAX_UTTERANCE_BYTES` (60 s); later speech is dropped from it and `stt_utterance_truncated` is logged.
 - Limit: a stale final arriving after a new speech started does not clear the new buffer, but is still emitted.
 
 ## Related
