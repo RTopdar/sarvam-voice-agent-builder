@@ -12,11 +12,11 @@ from pydantic import SecretStr
 from sarvamai import AsyncSarvamAI
 from sarvamai.types import RealtimeAudioInput, RealtimeEnd, RealtimeSpeechEnd, RealtimeSpeechStart
 
+from vap.core.constants import STT_MODEL
 from vap.voice.protocols import SttClosed, SttConfig, SttEvent, SttFactory, SttFinal, SttPartial, SttSession
 
 log = structlog.get_logger()
 
-MODEL = "saaras:v4"
 MAX_FRAME_BYTES = 16000  # per-frame cap on stream_type=fast
 CLOSE_WAIT_S = 3.0
 
@@ -28,7 +28,7 @@ def _sdk_connect(client: AsyncSarvamAI) -> Connect:
         extra: dict[str, Any] = {"keyterms": json.dumps(list(cfg.keyterms))} if cfg.keyterms else {}
         return client.speech_to_text_realtime_streaming.connect(
             language_code=cfg.language_code,
-            model=MODEL,
+            model=STT_MODEL,
             sample_rate=str(cfg.sample_rate),
             stream_type=cfg.stream_type,  # type: ignore[arg-type]
             endpointing="manual",

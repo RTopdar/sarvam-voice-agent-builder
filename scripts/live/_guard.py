@@ -6,11 +6,13 @@ from decimal import Decimal
 
 import structlog
 
+from vap.seed.prices import STT_RUPEES_PER_MINUTE, TTS_V4_FLASH_RUPEES_PER_1000_CHARS
+
 log = structlog.get_logger()
 
 # Pay-as-you-go prices (plan Appendix A / vap.seed.prices)
-STT_INR_PER_S = Decimal("0.49") / 60
-TTS_INR_PER_CHAR = Decimal("2.00") / 1000  # bulbul:v4-flash
+STT_INR_PER_S = Decimal(STT_RUPEES_PER_MINUTE["pay_as_you_go"]) / 60
+TTS_INR_PER_CHAR = Decimal(TTS_V4_FLASH_RUPEES_PER_1000_CHARS["pay_as_you_go"]) / 1000  # bulbul:v4-flash
 # shortcut: flat per-call estimate for sarvam-105b-conversations, refine in the LLM spike
 LLM_INR_PER_CALL = Decimal("0.05")
 
