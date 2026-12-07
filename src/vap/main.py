@@ -17,6 +17,7 @@ from vap.core.tracing import init_tracing, shutdown_tracing
 from vap.db.engine import make_engine, make_session_factory
 from vap.services.model_catalog import ModelCatalog
 from vap.services.prompt_service import TokenizerUnavailable, warm_encoder
+from vap.voice.stubs import providers_for
 
 log = structlog.get_logger()
 
@@ -35,6 +36,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
         app.state.langfuse = await init_tracing(settings)
+        try:
+            app.state.providers = providers_for(settings)
+        except ValueError as exc:  # no Sarvam key: the app still boots, calls close with 1011
+            app.state.providers = None
+            log.warning("voice.providers_unavailable", error=str(exc))
         http_client = httpx.AsyncClient(timeout=SARVAM_HTTP_TIMEOUT_S)
         app.state.model_catalog = ModelCatalog(http_client)
         try:
@@ -61,6 +67,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None if settings.env == "prod" else "/redoc",
         openapi_url=None if settings.env == "prod" else "/openapi.json",
     )
+    # shortcut: per-process count; move to Postgres/Redis when running more than one worker
+    app.state.active_calls = 0
     register_error_handlers(app)
     app.add_middleware(RequestContextMiddleware)
     app.include_router(api_router)

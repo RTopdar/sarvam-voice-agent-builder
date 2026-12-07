@@ -106,7 +106,7 @@ class ErrorEv(StrictModel):
     type: Literal["error"] = "error"
     code: Literal[
         "unsupported", "bad_message", "stt_unavailable", "llm_failed", "tts_failed", "limit_reached",
-        "internal",
+        "internal", "auth_failed",
     ]
     message: str
 

@@ -29,19 +29,30 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
-async def get_current_user(
-    token: Annotated[str, Depends(oauth2)], settings: SettingsDep, session: SessionDep
-) -> User:
-    unauthorized = HTTPException(
-        status.HTTP_401_UNAUTHORIZED, "Invalid credentials", {"WWW-Authenticate": "Bearer"}
-    )
+class InvalidCredentials(Exception):
+    """Bad, expired or wrong-type token, or the user is gone or inactive."""
+
+
+async def authenticate_access_token(session: AsyncSession, settings: Settings, token: str) -> User:
     try:
         claims = security.decode_token(settings, token, "access")
     except (jwt.PyJWTError, ValidationError) as exc:
-        raise unauthorized from exc
+        raise InvalidCredentials from exc
     user = await repo.get_by_id(session, claims.sub)
     if user is None or not user.is_active:
-        raise unauthorized
+        raise InvalidCredentials
+    return user
+
+
+async def get_current_user(
+    token: Annotated[str, Depends(oauth2)], settings: SettingsDep, session: SessionDep
+) -> User:
+    try:
+        user = await authenticate_access_token(session, settings, token)
+    except InvalidCredentials as exc:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Invalid credentials", {"WWW-Authenticate": "Bearer"}
+        ) from exc
     structlog.contextvars.bind_contextvars(user_id=str(user.id))
     return user
 
