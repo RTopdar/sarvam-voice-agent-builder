@@ -1,7 +1,8 @@
 import ErrorOutline from "@mui/icons-material/ErrorOutline";
 import { Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { StatusChip } from "../../components/StatusChip";
-import { busiest } from "./HealthSummary";
+import { formatMs } from "../../lib/format";
+import { busiest, gapBudget } from "./HealthSummary";
 import { useListLatencyQuery } from "./latencyApi";
 
 const STAGES = [
@@ -13,7 +14,7 @@ const STAGES = [
   { stage: "e2e", gap: "first_turn" as const, label: "First reply (response gap)" },
   { stage: "e2e", gap: "later_turns" as const, label: "Later replies (response gap)" },
 ];
-const ms = (v: number | null | undefined) => (v == null ? "no data yet" : `${v} ms`);
+const ms = (v: number | null | undefined) => formatMs(v, "no data yet");
 
 /** Rendered only when live rows exist; per-stage p50/p90 from the existing live stats, no new route. */
 export function GapBreakdownCard({ days }: { days: number }) {
@@ -35,7 +36,7 @@ export function GapBreakdownCard({ days }: { days: number }) {
               <TableRow key={label} data-over-budget={over || undefined}>
                 <TableCell>{label}</TableCell>
                 <TableCell align="right" className="num">{ms(ttft ? r?.ttft_p50 : total?.p50)}</TableCell>
-                <TableCell align="right" className="num">{ms(ttft ? r?.ttft_p90 : total?.p90)}{over && <> <StatusChip tone="error" label="Over 1 s budget" icon={<ErrorOutline />} /></>}</TableCell>
+                <TableCell align="right" className="num">{ms(ttft ? r?.ttft_p90 : total?.p90)}{over && <> <StatusChip tone="error" label={`Over ${gapBudget(r) / 1000} s budget`} icon={<ErrorOutline />} /></>}</TableCell>
               </TableRow>
             );
           })}

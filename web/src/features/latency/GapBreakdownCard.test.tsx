@@ -74,3 +74,11 @@ it("help panel explains each number and that interrupted turns record no timing"
   }
   expect(screen.getByText(/records no timing/)).toBeInTheDocument();
 });
+
+it("uses the budget the API reports instead of the default", async () => {
+  stubApi({ "GET /admin/latency": () => json([row("e2e", 900, 1400, { budget_ms: 2000, first_turn: gap(800, 1400), later_turns: gap(800, 2400), over_budget: true })]) });
+  mount(<><HealthSummary days={7} /><GapBreakdownCard days={7} /></>);
+  expect(await screen.findByText("Over 2 s budget")).toBeInTheDocument();
+  expect(screen.getByText("too slow, target under 2 s")).toBeInTheDocument();
+  expect(screen.getByText(/^OK$/)).toBeInTheDocument();
+});

@@ -182,3 +182,6 @@ export const theme = createTheme({
   },
   components,
 });
+
+/** Theme toggle cycle: system, light, dark. */
+export const NEXT_MODE = { system: "light", light: "dark", dark: "system" } as const;

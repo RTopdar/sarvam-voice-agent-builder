@@ -18,6 +18,7 @@ import { useListAgentsQuery } from "../agents/agentsApi";
 import { APP_FIELD_PATHS, appEditSchema, type AppEditForm } from "./appSchema";
 import { useGetAppQuery, useUpdateAppMutation } from "./appsApi";
 import { LanguageSelect } from "./LanguageSelect";
+import { MONO_FONT } from "../../lib/constants";
 
 function AppForm({ app }: { app: App }) {
   const [update] = useUpdateAppMutation();
@@ -56,7 +57,6 @@ function AppForm({ app }: { app: App }) {
   );
 }
 
-const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 
 export default function AppDetailPage() {
   const { appId = "" } = useParams();
@@ -70,18 +70,18 @@ export default function AppDetailPage() {
     { key: "name", header: "Name", render: (g) => (
       <>
         <Link component={RouterLink} to={`/apps/${a.id}/agents/${g.id}`} sx={{ fontSize: 14, fontWeight: 550, color: "text.primary" }}>{g.name}</Link>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontFamily: MONO }}>{g.slug}</Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontFamily: MONO_FONT }}>{g.slug}</Typography>
       </>
     ) },
     { key: "role", header: "Role", render: (g) => g.is_orchestrator
       ? <StatusChip tone="accent" label="Orchestrator" icon={<Star />} /> : <StatusChip tone="neutral" label="Department" dot={false} /> },
-    { key: "model", header: "Model", render: (g) => <Typography variant="body2" sx={{ fontFamily: MONO }}>{g.model_name}</Typography> },
+    { key: "model", header: "Model", render: (g) => <Typography variant="body2" sx={{ fontFamily: MONO_FONT }}>{g.model_name}</Typography> },
     { key: "voice", header: "Voice", render: (g) => g.voice.speaker },
   ];
   return (
     <Box>
       <PageHeader title={a.name} status={<StatusChip tone={a.ready ? "success" : "warning"} label={a.ready ? "Ready" : "Not ready"} />}
-        description={<Typography component="span" variant="body2" sx={{ fontFamily: MONO }}>{a.slug}</Typography>}
+        description={<Typography component="span" variant="body2" sx={{ fontFamily: MONO_FONT }}>{a.slug}</Typography>}
         actions={<>
           {a.ready && <Button component={RouterLink} to={`/talk/${a.id}`} variant="contained">Talk to this app</Button>}
           <Button component={RouterLink} to={`/apps/${a.id}/agents/new`} variant={a.ready ? "outlined" : "contained"}>New agent</Button>

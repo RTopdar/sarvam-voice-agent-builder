@@ -5,7 +5,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { StatCard } from "../../components/StatCard";
 import { StatusChip } from "../../components/StatusChip";
 import { useGetConversationQuery } from "./conversationsApi";
-import { inr, seconds } from "./format";
+import { inr, seconds } from "../../lib/format";
 import { TurnTable } from "./TurnTable";
 
 export default function ConversationDetailPage() {

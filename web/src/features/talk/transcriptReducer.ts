@@ -1,4 +1,5 @@
-import type { ServerEvent, TurnLatency, UsageItem } from "./callEvents";
+import type { TurnLatency, UsageItem } from "../../types/api";
+import type { ServerEvent } from "./callEvents";
 
 export interface TurnSummary { cost_inr: string | null; latency: TurnLatency; usage: UsageItem[] }
 export type TranscriptItem =

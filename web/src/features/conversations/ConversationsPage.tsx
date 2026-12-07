@@ -9,7 +9,7 @@ import { errorMessage } from "../../lib/apiError";
 import { useListAppsQuery } from "../apps/appsApi";
 import { HealthSummary } from "../latency/HealthSummary";
 import { useListConversationsQuery, type ConversationSummary } from "./conversationsApi";
-import { inr, seconds } from "./format";
+import { inr, seconds } from "../../lib/format";
 
 const PAGE = 20;
 const cols: Column<ConversationSummary>[] = [

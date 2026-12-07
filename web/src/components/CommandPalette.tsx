@@ -1,11 +1,11 @@
 import { Box, Dialog, InputBase, Typography, useColorScheme } from "@mui/material";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useMatches, useNavigate } from "react-router";
+import { NEXT_MODE } from "../app/theme";
 import { useListAgentsQuery } from "../features/agents/agentsApi";
 import { useListAppsQuery } from "../features/apps/appsApi";
 
 type Command = { id: string; group: string; label: string; keywords?: string; run: () => void };
-const NEXT_MODE = { system: "light", light: "dark", dark: "system" } as const;
 
 /** Global Ctrl/Cmd+K. Ignored once a dialog is open, while composing (IME) or when already handled. */
 export function usePaletteShortcut(open: boolean, setOpen: (v: boolean) => void) {

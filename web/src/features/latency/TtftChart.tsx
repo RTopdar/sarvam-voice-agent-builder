@@ -4,10 +4,10 @@ import { LineChart } from "@mui/x-charts/LineChart";
 import { useState } from "react";
 import { errorMessage } from "../../lib/apiError";
 import { useChartColors } from "../../lib/chartColors";
-import { RESPONSE_GAP_BUDGET_MS } from "../../lib/constants";
+import { RESPONSE_GAP_BUDGET_MS, MONO_FONT } from "../../lib/constants";
 import { useLatencySeriesQuery } from "./latencyApi";
 
-export function TtftChart({ modelId, days }: { modelId: string; days: number }) {
+export function TtftChart({ modelId, days, budgetMs = RESPONSE_GAP_BUDGET_MS }: { modelId: string; days: number; budgetMs?: number }) {
   const series = useLatencySeriesQuery({ model_id: modelId, days }, { skip: !modelId });
   const colors = useChartColors();
   const [asTable, setAsTable] = useState(false);
@@ -15,13 +15,13 @@ export function TtftChart({ modelId, days }: { modelId: string; days: number }) 
   if (series.isError) return <Alert severity="error">{errorMessage(series.error)}</Alert>;
   const points = series.data ?? [];
   if (series.data && points.length === 0) return <Typography color="text.secondary">No TTFT samples for {modelId} in this period.</Typography>;
-  const top = Math.max(RESPONSE_GAP_BUDGET_MS, ...points.map((p) => p.ttft_p95 ?? 0)) * 1.1;
+  const top = Math.max(budgetMs, ...points.map((p) => p.ttft_p95 ?? 0)) * 1.1;
   return (
     <Paper variant="outlined" sx={{ p: 4 }}>
       <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2 }}>
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h3" component="h2">TTFT per day</Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>{modelId}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: MONO_FONT }}>{modelId}</Typography>
         </Box>
         <Button size="small" aria-pressed={asTable} onClick={() => setAsTable((v) => !v)}>{asTable ? "Show as chart" : "Show as table"}</Button>
       </Box>
@@ -52,7 +52,7 @@ export function TtftChart({ modelId, days }: { modelId: string; days: number }) 
           ]}
           slotProps={{ legend: { position: { vertical: "top", horizontal: "start" } } }}
         >
-          <ChartsReferenceLine y={RESPONSE_GAP_BUDGET_MS} label={`Budget ${RESPONSE_GAP_BUDGET_MS.toLocaleString("en-US")} ms`}
+          <ChartsReferenceLine y={budgetMs} label={`Budget ${budgetMs.toLocaleString("en-US")} ms`}
             lineStyle={{ stroke: "var(--mui-palette-error-main)", strokeDasharray: "6 4", strokeWidth: 1.5 }}
             labelStyle={{ fill: "var(--mui-palette-error-main)", fontSize: 12 }} />
         </LineChart>

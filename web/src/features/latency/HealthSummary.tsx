@@ -6,10 +6,12 @@ import { Link as RouterLink } from "react-router";
 import { EmptyState } from "../../components/EmptyState";
 import { StatusChip, type Tone } from "../../components/StatusChip";
 import type { LatencyStats } from "../../types/api";
+import { RESPONSE_GAP_BUDGET_MS } from "../../lib/constants";
 import { useListLatencyQuery } from "./latencyApi";
 
-export const GAP_BUDGET_MS = 1000;
 const BORDERLINE = 1.25;
+
+export const gapBudget = (r?: LatencyStats) => r?.budget_ms ?? RESPONSE_GAP_BUDGET_MS;
 
 /** Of several models' rows for one stage, the busiest one: it is what callers mostly experience. */
 export const busiest = (rows: LatencyStats[], stage: string) =>
@@ -18,8 +20,8 @@ export const busiest = (rows: LatencyStats[], stage: string) =>
 const METRICS = [
   { stage: "greet", label: "First hello after the call starts", budget: 2000, info: "How long from the call connecting until the agent starts saying hello.", hint: "shorten the greeting or pick a faster voice" },
   { stage: "eos", label: "Time to notice you stopped talking", budget: 1000, info: "How long the agent waits to be sure you finished your sentence before it starts thinking.", hint: "lower the silence wait setting" },
-  { stage: "e2e", gap: "first_turn" as const, label: "First reply, wait after you finish your sentence (90% of the time under)", budget: GAP_BUDGET_MS, info: "From the moment you stop talking until you hear the reply, for the first thing you say in a call.", hint: "lower the silence wait setting or pick a faster model" },
-  { stage: "e2e", gap: "later_turns" as const, label: "Later replies, wait after you finish your sentence (90% of the time under)", budget: GAP_BUDGET_MS, info: "The same wait for everything you say after that. This is the number callers feel for most of the call.", hint: "lower the silence wait setting or pick a faster model" },
+  { stage: "e2e", gap: "first_turn" as const, label: "First reply, wait after you finish your sentence (90% of the time under)", info: "From the moment you stop talking until you hear the reply, for the first thing you say in a call.", hint: "lower the silence wait setting or pick a faster model" },
+  { stage: "e2e", gap: "later_turns" as const, label: "Later replies, wait after you finish your sentence (90% of the time under)", info: "The same wait for everything you say after that. This is the number callers feel for most of the call.", hint: "lower the silence wait setting or pick a faster model" },
 ];
 
 function verdict(ms: number, budget: number, over?: boolean): { tone: Tone; text: string } {
@@ -29,7 +31,7 @@ function verdict(ms: number, budget: number, over?: boolean): { tone: Tone; text
   return { tone: "success", text: "OK" };
 }
 
-function Guide() {
+function Guide({ budget }: { budget: number }) {
   return (
     <Accordion disableGutters variant="outlined">
       <AccordionSummary expandIcon={<ExpandMore />}><Typography>What do these numbers mean?</Typography></AccordionSummary>
@@ -39,7 +41,7 @@ function Guide() {
           <Typography variant="body2"><b>Greeting time</b> (first response after call start) is how soon the agent says hello.</Typography>
           <Typography variant="body2"><b>End-of-speech time</b> is how long the agent waits to be sure you stopped talking.</Typography>
           <Typography variant="body2"><b>First reply</b> is the response gap for the first thing you say: from you stopping until you hear the reply begin. It is often slower and is not part of the over-budget check.</Typography>
-          <Typography variant="body2"><b>Later replies</b> is the same gap for everything after that. The target is for p90 to stay under 1 s, because longer pauses feel like the line went dead.</Typography>
+          <Typography variant="body2"><b>Later replies</b> is the same gap for everything after that. The target is for p90 to stay under {budget / 1000} s, because longer pauses feel like the line went dead.</Typography>
           <Typography variant="body2"><b>Interruptions</b> counts turns where the agent was cut off. An interrupted turn records no timing, so it is left out of the numbers above.</Typography>
         </Stack>
       </AccordionDetails>
@@ -65,7 +67,7 @@ export function HealthSummary({ days }: { days: number }) {
               const r = busiest(rows, m.stage);
               const ms = (m.gap ? r?.[m.gap]?.p90 : r?.total_p90) ?? null;
               if (ms === null) return <Typography key={m.label} variant="body2" color="text.secondary">{m.label}: no data yet</Typography>;
-              const v = verdict(ms, m.budget, m.gap === "later_turns" ? r?.over_budget : undefined);
+              const v = verdict(ms, m.budget ?? gapBudget(r), m.gap === "later_turns" ? r?.over_budget : undefined);
               return (
                 <Stack key={m.label} spacing={0.5}>
                   <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -80,7 +82,7 @@ export function HealthSummary({ days }: { days: number }) {
           </Stack>
         )}
       </Paper>
-      <Guide />
+      <Guide budget={gapBudget(busiest(rows, "e2e"))} />
     </Stack>
   );
 }

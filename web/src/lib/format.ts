@@ -70,3 +70,8 @@ export function formatInr(decimal: string): string {
 export function perMillion(perToken: string | undefined): string {
   return perToken === undefined ? "-" : formatInr(toHuman(perToken, "token_in"));
 }
+
+/** Rupees for a ledger amount; null means some usage row has no price, so we say so instead of showing 0. */
+export const inr = (v: string | null) => (v === null ? "price unknown" : `₹${Number(v).toFixed(4)}`);
+export const formatMs = (v: number | null | undefined, empty = "-") => (v == null ? empty : `${Math.round(v)} ms`);
+export const seconds = (v: number | null) => (v === null ? "-" : `${(v / 1000).toFixed(1)} s`);

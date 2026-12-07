@@ -1,20 +1,7 @@
 // Mirrors vap.runtime.events.ServerEvent; Decimal fields arrive as strings.
+import type { TurnLatency, UsageItem } from "../../types/api";
+
 export interface AgentRef { id: string; name: string }
-export interface UsageItem {
-  stage: string;
-  model_id: string;
-  units: Record<string, number>;
-  cost_inr: string | null;
-  estimated: boolean;
-}
-export interface TurnLatency {
-  eos_ms?: number | null;
-  stt_ms?: number | null;
-  llm_ttft_ms?: number | null;
-  tts_ttfb_ms?: number | null;
-  gap_ms?: number | null;
-  greet_ms?: number | null;
-}
 export type ErrorCode =
   | "unsupported" | "bad_message" | "stt_unavailable" | "llm_failed" | "tts_failed" | "limit_reached"
   | "internal" | "auth_failed";

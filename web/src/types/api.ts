@@ -131,6 +131,7 @@ export interface LatencyStats {
   total_p95: number | null;
   tokens_per_s_p50: number | null;
   over_budget: boolean;
+  budget_ms?: number | null; // configured response-gap budget
   // e2e rows only; null for every other stage. over_budget judges later_turns.p90.
   first_turn: GapStats | null;
   later_turns: GapStats | null;
@@ -167,4 +168,20 @@ export interface LatencyPoint {
   ttft_p50: number | null;
   ttft_p95: number | null;
   n: number;
+}
+
+export interface UsageItem {
+  stage: string;
+  model_id: string;
+  units: Record<string, number>;
+  cost_inr: string | null;
+  estimated: boolean;
+}
+export interface TurnLatency {
+  eos_ms?: number | null;
+  stt_ms?: number | null;
+  llm_ttft_ms?: number | null;
+  tts_ttfb_ms?: number | null;
+  gap_ms?: number | null;
+  greet_ms?: number | null;
 }

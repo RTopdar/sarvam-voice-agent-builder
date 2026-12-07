@@ -7,6 +7,7 @@ import { perMillion } from "../../lib/format";
 import type { LatencyStats, ModelOption } from "../../types/api";
 import { useListLatencyQuery, useRunProbesMutation } from "../latency/latencyApi";
 import { useListModelsQuery } from "./modelsApi";
+import { MONO_FONT } from "../../lib/constants";
 
 const PICKER_STATS = { source: "probe", stage: "llm", days: 7 };
 const PICKER_PROBE_RUNS = 3;
@@ -46,7 +47,7 @@ export function ModelPicker({ value, onChange }: Props) {
     { key: "model", header: "Model", sortValue: (m) => (m.display_name || m.id).toLowerCase(), render: (m) => (
       <>
         <Typography variant="body1" component="span" sx={{ fontWeight: 550 }}>{m.display_name || m.id}</Typography>
-        {m.display_name && m.display_name !== m.id && <Typography variant="caption" display="block" color="text.secondary" sx={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" }}>{m.id}</Typography>}
+        {m.display_name && m.display_name !== m.id && <Typography variant="caption" display="block" color="text.secondary" sx={{ fontFamily: MONO_FONT }}>{m.id}</Typography>}
       </>
     ) },
     { key: "context", header: "Context", numeric: true, sortValue: (m) => m.context_length ?? 0, render: (m) => (m.context_length ? COMPACT.format(m.context_length) : "-") },
@@ -68,7 +69,7 @@ export function ModelPicker({ value, onChange }: Props) {
           </>
         );
       }
-      return <><LatencyPill ms={s.ttft_p50} />{s.ttft_p95 != null && <Typography variant="caption" color="text.secondary" display="block">{`p95 ${s.ttft_p95} ms`}</Typography>}</>;
+      return <><LatencyPill ms={s.ttft_p50} budgetMs={s.budget_ms ?? undefined} />{s.ttft_p95 != null && <Typography variant="caption" color="text.secondary" display="block">{`p95 ${s.ttft_p95} ms`}</Typography>}</>;
     } },
     { key: "notes", header: "Notes", render: (m) => (
       <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>

@@ -1,10 +1,6 @@
 import { baseApi } from "../../api/baseApi";
+import type { TurnLatency, UsageItem } from "../../types/api";
 
-export interface TurnLatency {
-  eos_ms: number | null; stt_ms: number | null; llm_ttft_ms: number | null;
-  tts_ttfb_ms: number | null; gap_ms: number | null; greet_ms: number | null;
-}
-export interface UsageItem { stage: string; model_id: string; units: Record<string, number>; cost_inr: string | null; estimated: boolean }
 export interface ConversationSummary {
   id: string; app_id: string; app_name: string; user_id: string; started_at: string; ended_at: string | null;
   ended_reason: string | null; duration_ms: number | null; turns: number; interrupted_turns: number; handoff_count: number;

@@ -86,7 +86,7 @@ export default function LatencyPage() {
               <TextField select label="Chart model" value={shown} onChange={(e) => setChartModel(e.target.value)} sx={{ maxWidth: 320 }}>
                 {modelIds.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
               </TextField>
-              <TtftChart modelId={shown} days={days} />
+              <TtftChart modelId={shown} days={days} budgetMs={rows.find((r) => r.budget_ms)?.budget_ms ?? undefined} />
             </Stack>
           </>
         )}

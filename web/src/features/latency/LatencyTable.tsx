@@ -1,9 +1,8 @@
 import ErrorOutline from "@mui/icons-material/ErrorOutline";
 import { Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from "@mui/material";
 import { StatusChip } from "../../components/StatusChip";
+import { formatMs } from "../../lib/format";
 import type { LatencyStats } from "../../types/api";
-
-const ms = (v: number | null) => (v === null ? "-" : `${v} ms`);
 
 export function LatencyTable({ rows, label = "Latency" }: { rows: LatencyStats[]; label?: string }) {
   return (
@@ -26,8 +25,8 @@ export function LatencyTable({ rows, label = "Latency" }: { rows: LatencyStats[]
               <TableCell>{r.source}</TableCell>
               <TableCell align="right" className="num">{r.n}</TableCell>
               <TableCell align="right" className="num">{Math.round(r.ok_rate * 100)}%</TableCell>
-              <TableCell align="right" className="num">{ms(r.ttft_p50)}</TableCell><TableCell align="right" className="num">{ms(r.ttft_p90)}</TableCell><TableCell align="right" className="num">{ms(r.ttft_p95)}</TableCell>
-              <TableCell align="right" className="num">{ms(r.total_p50)}</TableCell><TableCell align="right" className="num">{ms(r.total_p90)}</TableCell><TableCell align="right" className="num">{ms(r.total_p95)}</TableCell>
+              <TableCell align="right" className="num">{formatMs(r.ttft_p50)}</TableCell><TableCell align="right" className="num">{formatMs(r.ttft_p90)}</TableCell><TableCell align="right" className="num">{formatMs(r.ttft_p95)}</TableCell>
+              <TableCell align="right" className="num">{formatMs(r.total_p50)}</TableCell><TableCell align="right" className="num">{formatMs(r.total_p90)}</TableCell><TableCell align="right" className="num">{formatMs(r.total_p95)}</TableCell>
               <TableCell align="right" className="num">{r.tokens_per_s_p50 === null ? "-" : r.tokens_per_s_p50.toFixed(1)}</TableCell>
             </TableRow>
           ))}

@@ -2,7 +2,8 @@ import { memo } from "react";
 import { Box, Chip, Stack, Tooltip, Typography } from "@mui/material";
 import { SectionCard } from "../../components/SectionCard";
 import { StatCard } from "../../components/StatCard";
-import type { TurnLatency } from "./callEvents";
+import { formatMs } from "../../lib/format";
+import type { TurnLatency } from "../../types/api";
 import type { TranscriptItem, TurnSummary } from "./transcriptReducer";
 
 const TIPS = {
@@ -26,8 +27,8 @@ export function TurnChips({ done }: { done: TurnSummary }) {
   return (
     <Stack component="ul" aria-label="Turn numbers" direction="row" sx={{ flexWrap: "wrap", gap: 1, listStyle: "none", p: 0, m: 0, mt: 1 }}>
       <Pill tip={TIPS.cost} label={done.cost_inr === null ? "price unknown" : `₹${done.cost_inr} computed`} />
-      {l.gap_ms != null && <Pill tip={TIPS.gap} label={`gap ${Math.round(l.gap_ms)} ms`} />}
-      {l.llm_ttft_ms != null && <Pill tip={TIPS.ttft} label={`LLM TTFT ${Math.round(l.llm_ttft_ms)} ms`} />}
+      {l.gap_ms != null && <Pill tip={TIPS.gap} label={`gap ${formatMs(l.gap_ms)}`} />}
+      {l.llm_ttft_ms != null && <Pill tip={TIPS.ttft} label={`LLM TTFT ${formatMs(l.llm_ttft_ms)}`} />}
       {done.usage.length > 0 && (
         <Pill tip={TIPS.tokens} label={`tokens ${sum(done, "input_tokens")} in / ${sum(done, "output_tokens")} out / ${sum(done, "reasoning_tokens")} reasoning`} />
       )}

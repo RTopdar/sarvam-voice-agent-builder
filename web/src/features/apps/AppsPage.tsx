@@ -14,6 +14,7 @@ import type { App } from "../../types/api";
 import { APP_FIELD_PATHS, appCreateSchema, type AppCreateForm } from "./appSchema";
 import { useCreateAppMutation, useListAppsQuery } from "./appsApi";
 import { LanguageSelect } from "./LanguageSelect";
+import { MONO_FONT } from "../../lib/constants";
 
 function CreateAppDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
@@ -52,7 +53,6 @@ function CreateAppDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 
 export default function AppsPage() {
   const apps = useListAppsQuery();
@@ -65,7 +65,7 @@ export default function AppsPage() {
     { key: "name", header: "Name", sortValue: (a) => a.name.toLowerCase(), render: (a) => (
       <>
         <Link component={RouterLink} to={`/apps/${a.id}`} onClick={(e) => e.stopPropagation()} sx={{ fontSize: 14, fontWeight: 550, color: "text.primary" }}>{a.name}</Link>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontFamily: MONO }}>{a.slug}</Typography>
+        <Typography variant="caption" color="text.secondary" display="block" sx={{ fontFamily: MONO_FONT }}>{a.slug}</Typography>
       </>
     ) },
     { key: "agents", header: "Agents", numeric: true, sortValue: (a) => a.agent_count, render: (a) => a.agent_count },
