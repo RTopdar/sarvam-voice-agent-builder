@@ -7,9 +7,13 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+POOL_TIMEOUT_S = 10
+
 
 def make_engine(url: str) -> AsyncEngine:
-    return create_async_engine(url, pool_pre_ping=True)
+    # SQLite's test pools take no pool_timeout
+    extra = {} if url.startswith("sqlite") else {"pool_timeout": POOL_TIMEOUT_S}
+    return create_async_engine(url, pool_pre_ping=True, **extra)
 
 
 def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
