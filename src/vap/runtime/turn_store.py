@@ -99,7 +99,6 @@ async def open_turn(session: AsyncSession, state: CallState, inp: TurnInput) -> 
             conversation_id=state.conversation_id, run_id=turn.id, role=MessageRole.user, content=inp.text
         ))  # fmt: skip
     await session.commit()
-    await session.refresh(turn)
     return turn
 
 

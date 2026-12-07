@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col, select
 from tests.fakes.chat import content, finish, reasoning, tool_calls, usage
 from tests.fakes.pipeline import TRANSFER_ARGS, SpyChat, caller_input, greeting_input, make_rig
@@ -390,3 +391,14 @@ async def test_cancel_while_saving_a_finished_turn_keeps_it(session_factory, mon
     async with session_factory() as s:
         msg = (await s.execute(select(Message).where(col(Message.role) == MessageRole.assistant))).scalar_one()
     assert msg.content == "Hello there. How can I help?" and not msg.interrupted
+
+
+async def test_opening_a_turn_does_not_reload_the_row(session_factory, monkeypatch) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+
+    async def no_refresh(*_a: object, **_kw: object) -> None:
+        raise AssertionError("every field open_turn's caller reads is set client-side")
+
+    monkeypatch.setattr(AsyncSession, "refresh", no_refresh)
+    out = await rig.run(rig.state(), caller_input())
+    assert isinstance(out[-1], TurnDone)
