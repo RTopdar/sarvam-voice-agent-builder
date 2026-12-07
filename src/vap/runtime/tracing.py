@@ -54,7 +54,8 @@ class CallTracer:
 
     def __init__(self, langfuse: Langfuse | None, conversation_id: UUID, caller: CallerContext) -> None:
         self._langfuse, self._session_id = langfuse, str(conversation_id)
-        self._english, caller_name = caller.language.startswith("en-"), caller.name
+        self._english = caller.language.startswith("en-")
+        caller_name = caller.name
         # privacy: the caller's full name and each of its words are redacted from everything traced
         parts = [caller_name or "", *(caller_name or "").split()]
         names = sorted({p for p in parts if p}, key=len, reverse=True)
@@ -65,7 +66,9 @@ class CallTracer:
     def redact(self, text: str) -> str:
         """Replace the caller's name in `text` with `[caller]`, or all of `text` with its length."""
         # privacy: speech recognition and the model write the name in native script, which we cannot match
-        if not self._english or any(c.isalpha() and ord(c) > LAST_LATIN_CODEPOINT for c in text):
+        if not self._english or (
+            not text.isascii() and any(c.isalpha() and ord(c) > LAST_LATIN_CODEPOINT for c in text)
+        ):
             return f"[{len(text)} chars]"
         return self._pattern.sub(CALLER_PLACEHOLDER, text) if self._pattern else text
 

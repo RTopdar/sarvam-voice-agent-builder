@@ -324,8 +324,7 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
     if opened is None:
         yield ErrorEv(code="internal", message="This app has no active agent")
         return
-    turn, agent, roster = opened.turn, opened.agent, opened.roster
-    history, calls_used = opened.history, opened.calls_used
+    turn, agent, roster, history, calls_used = opened
     tts: TtsSession | None = None
     completed = False
     try:

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import structlog
 
 from vap.voice.protocols import SttClosed, SttConfig, SttFactory, SttFinal, SttPartial, SttSession
-from vap.voice.vad import SpeechAudio, SpeechEnded, SpeechStarted, VadGate
+from vap.voice.vad import SAMPLE_RATE, SpeechAudio, SpeechEnded, SpeechStarted, VadGate
 
 log = structlog.get_logger()
 
@@ -22,7 +22,7 @@ log = structlog.get_logger()
 RETRIES_PER_UTTERANCE = 1
 ABORT_CLOSE_TIMEOUT_S = 1.0
 # shortcut: speech past one minute is dropped from its utterance; split it into two if callers hit this
-MAX_UTTERANCE_BYTES = 60 * 16000 * 2
+MAX_UTTERANCE_BYTES = 60 * SAMPLE_RATE * 2
 
 
 @dataclass(frozen=True)
@@ -96,6 +96,7 @@ class AudioIn:
     def _reset_utterance(self) -> None:
         # caller audio lives only here, from speech start until its final; never logged or persisted
         self._utt: list[bytes] = []
+        self._utt_bytes = 0
         self._open = self._ending = self._begun = self._end_sent = self._truncated = False
         self._sent = self._retries = 0
 
@@ -107,7 +108,7 @@ class AudioIn:
     @property
     def buffered_bytes(self) -> int:
         """Bytes of the current utterance held in memory, not yet final."""
-        return sum(map(len, self._utt))
+        return self._utt_bytes
 
     @property
     def in_speech(self) -> bool:
@@ -123,11 +124,12 @@ class AudioIn:
             match ev:
                 case SpeechStarted():
                     self._reset_utterance()
-                    self._utt, self._open = [ev.preroll], True
+                    self._utt, self._utt_bytes, self._open = [ev.preroll], len(ev.preroll), True
                     self._out.put_nowait(SpeechBegan(ev.at_ms))
                 case SpeechAudio():
-                    if self.buffered_bytes + len(ev.pcm) <= MAX_UTTERANCE_BYTES:
+                    if self._utt_bytes + len(ev.pcm) <= MAX_UTTERANCE_BYTES:
                         self._utt.append(ev.pcm)
+                        self._utt_bytes += len(ev.pcm)
                     elif not self._truncated:
                         self._truncated = True
                         log.warning("stt_utterance_truncated", max_bytes=MAX_UTTERANCE_BYTES)
