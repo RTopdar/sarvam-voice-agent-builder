@@ -49,9 +49,10 @@ if [ ! -f .env ]; then
   echo "Created .env with a generated JWT_SECRET."
 fi
 chmod 600 .env  # the file holds the JWT secret and API keys, so only its owner may read it
-# the key is optional: the script only says so, because just the latency probes and the live model list use it
-if ! grep -qE '^SARVAM_API_KEY=.+' .env; then
-  echo "NOTE: SARVAM_API_KEY is empty in .env. Only needed for latency probes and the live model list."
+# the stack starts without a key, but voice calls do not work: warn, unless the offline stubs are chosen
+if ! grep -qE '^SARVAM_API_KEY=[^[:space:]#]' .env && ! grep -qE '^VOICE_PROVIDERS=stub' .env; then
+  echo "NOTE: SARVAM_API_KEY is empty in .env. Voice calls need it (or set VOICE_PROVIDERS=stub); latency probes"
+  echo "      and the live model list need it too. Restart this script after editing .env."
 fi
 
 # 5436 in use is fine when it is our own compose postgres.

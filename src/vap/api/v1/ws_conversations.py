@@ -194,6 +194,8 @@ def _build_session(ws: WebSocket, settings: Settings, call: CallState, user: Use
 async def _run_call(ws: WebSocket, settings: Settings, user: User, msg: AuthMsg, exp: float) -> int:
     state = ws.app.state
     if state.providers is None:
+        message = "Voice is not configured: set SARVAM_API_KEY and restart"
+        await _send(ws, ErrorEv(code="internal", message=message))
         raise _Closing(1011)
     try:
         async with state.session_factory() as db:

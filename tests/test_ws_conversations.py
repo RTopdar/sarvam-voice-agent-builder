@@ -306,3 +306,13 @@ async def test_deactivated_user_call_ends_4401(env: Env) -> None:
             s.add(env.user)
             await s.commit()
         assert await conn.closed() == 4401
+
+
+async def test_unconfigured_voice_tells_the_caller_why_before_1011(env: Env) -> None:
+    env.app.state.providers = None
+    async with connect(env.app, PATH) as conn:
+        await conn.send_json(env.auth())
+        ev = await conn.receive()
+        assert isinstance(ev, dict) and ev["type"] == "error"
+        assert ev["message"] == "Voice is not configured: set SARVAM_API_KEY and restart"
+        assert await conn.closed() == 1011
