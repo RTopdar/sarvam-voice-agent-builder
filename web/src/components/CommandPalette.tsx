@@ -34,6 +34,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   const go = (to: string) => () => void navigate(to);
   const commands = useMemo<Command[]>(() => [
     { id: "apps", group: "Go to", label: "Apps", run: go("/apps") },
+    { id: "talk", group: "Go to", label: "Talk to an agent", keywords: "voice call microphone", run: go("/talk") },
     { id: "templates", group: "Go to", label: "Templates", run: go("/templates") },
     { id: "latency", group: "Go to", label: "Latency", keywords: "ttft speed", run: go("/latency") },
     { id: "prices", group: "Go to", label: "Prices", keywords: "cost inr", run: go("/prices") },

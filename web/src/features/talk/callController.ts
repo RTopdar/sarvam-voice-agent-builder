@@ -24,7 +24,7 @@ export interface CallDeps {
   makePlayer: (ctx: AudioContext, rate: number) => Player;
   supported: () => boolean;
 }
-const realDeps: CallDeps = {
+export const realDeps: CallDeps = {
   startCapture: realStartCapture,
   makePlayer: (ctx, rate) => new PcmPlayer(ctx, rate),
   supported: () =>
@@ -48,7 +48,7 @@ const NORMAL_ENDS: Record<number, string> = { 1000: "Call ended.", 4000: "Call r
 export function micErrorMessage(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Microphone blocked. Allow microphone access for this site in the browser address bar, then retry.";
+    return "Microphone blocked. Click the lock icon in the address bar and allow microphone access for this site, then press Start again.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") return "No microphone found. Connect one and retry.";
   if (name === "NotReadableError") return "The microphone is in use by another app. Close it and retry.";

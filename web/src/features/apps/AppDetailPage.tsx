@@ -82,7 +82,10 @@ export default function AppDetailPage() {
     <Box>
       <PageHeader title={a.name} status={<StatusChip tone={a.ready ? "success" : "warning"} label={a.ready ? "Ready" : "Not ready"} />}
         description={<Typography component="span" variant="body2" sx={{ fontFamily: MONO }}>{a.slug}</Typography>}
-        actions={<Button component={RouterLink} to={`/apps/${a.id}/agents/new`} variant="contained">New agent</Button>} />
+        actions={<>
+          {a.ready && <Button component={RouterLink} to={`/talk/${a.id}`} variant="contained">Talk to this app</Button>}
+          <Button component={RouterLink} to={`/apps/${a.id}/agents/new`} variant={a.ready ? "outlined" : "contained"}>New agent</Button>
+        </>} />
       <Stack spacing={8}>
         {!a.ready && <Alert severity="warning">Not ready: this app has no orchestrator agent. Add an agent and make it the orchestrator.</Alert>}
         <Box component="section">

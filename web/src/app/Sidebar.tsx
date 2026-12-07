@@ -2,6 +2,7 @@ import Apps from "@mui/icons-material/Apps";
 import Description from "@mui/icons-material/Description";
 import GraphicEq from "@mui/icons-material/GraphicEq";
 import KeyboardDoubleArrowLeft from "@mui/icons-material/KeyboardDoubleArrowLeft";
+import Mic from "@mui/icons-material/Mic";
 import Payments from "@mui/icons-material/Payments";
 import Search from "@mui/icons-material/Search";
 import Speed from "@mui/icons-material/Speed";
@@ -19,6 +20,9 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: ReactNo
   { label: "Build", items: [
     { to: "/apps", label: "Apps", icon: <Apps fontSize="small" /> },
     { to: "/templates", label: "Templates", icon: <Description fontSize="small" /> },
+  ] },
+  { label: "Try", items: [
+    { to: "/talk", label: "Talk to an agent", icon: <Mic fontSize="small" /> },
   ] },
   { label: "Monitor", items: [
     { to: "/latency", label: "Latency", icon: <Speed fontSize="small" /> },

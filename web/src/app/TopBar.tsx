@@ -4,7 +4,7 @@ import { Link as RouterLink, useMatches } from "react-router";
 import { useGetAgentQuery } from "../features/agents/agentsApi";
 import { useGetAppQuery } from "../features/apps/appsApi";
 
-const ROOT: Record<string, string> = { apps: "Apps", templates: "Templates", prices: "Prices", latency: "Latency" };
+const ROOT: Record<string, string> = { apps: "Apps", talk: "Talk to an agent", templates: "Templates", prices: "Prices", latency: "Latency" };
 
 type Crumb = { label: string; to?: string };
 

@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useStore } from "react-redux";
+import { refreshAccessToken } from "../../api/baseApi";
+import type { RootState } from "../../app/store";
+import { CallController, realDeps, type CallState } from "./callController";
+import type { ServerEvent } from "./callEvents";
+import { emptyTranscript, transcriptReducer, type TranscriptState } from "./transcriptReducer";
+
+/** What the call is doing right now, in terms the status line can phrase plainly. */
+export type Phase = "listening" | "thinking" | "speaking";
+export interface Speaker { id: string; name?: string }
+type TranscriptAction = ServerEvent | { type: "reset" };
+const reducer = (s: TranscriptState, a: TranscriptAction) => (a.type === "reset" ? emptyTranscript : transcriptReducer(s, a));
+const LEVEL_EVERY_MS = 80;
+const rms = (pcm: ArrayBuffer) => {
+  const s = new Int16Array(pcm);
+  let sum = 0;
+  for (const v of s) sum += v * v;
+  return Math.min(1, Math.sqrt(sum / (s.length || 1)) / 8000);
+};
+
+export function useCall(appId: string) {
+  const store = useStore<RootState>();
+  const [call, setCall] = useState<CallState>({ status: "idle" });
+  const [transcript, dispatch] = useReducer(reducer, emptyTranscript);
+  const [phase, setPhase] = useState<Phase>("listening");
+  const [callerTalking, setCallerTalking] = useState(false);
+  const [speaker, setSpeaker] = useState<Speaker | null>(null);
+  const [level, setLevel] = useState(0);
+  const [maxCallS, setMaxCallS] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+  const ctl = useRef<CallController | null>(null);
+  const lastLevel = useRef(0);
+  const live = call.status === "live";
+
+  const onEvent = useCallback((ev: ServerEvent) => {
+    dispatch(ev);
+    switch (ev.type) {
+      case "ready": setMaxCallS(ev.max_call_s); setPhase("listening"); break;
+      case "speech.start": setCallerTalking(true); break;
+      case "speech.end": setCallerTalking(false); setPhase("thinking"); break;
+      case "audio.start": setPhase("speaking"); setSpeaker({ id: ev.agent_id }); break;
+      case "agent.text.delta": setSpeaker((s) => (s?.id === ev.agent_id ? s : { id: ev.agent_id })); break;
+      case "handoff": setSpeaker({ id: ev.to_agent.id, name: ev.to_agent.name }); break;
+      case "audio.stop": setPhase("listening"); break;
+      default:
+    }
+  }, []);
+
+  const start = useCallback(async () => {
+    ctl.current?.end();
+    dispatch({ type: "reset" });
+    setElapsed(0);
+    setLevel(0);
+    setSpeaker(null);
+    const c = new CallController(
+      {
+        appId,
+        getToken: () => store.getState().auth.accessToken,
+        refresh: refreshAccessToken,
+        onState: setCall,
+        onEvent,
+      },
+      {
+        ...realDeps,
+        startCapture: (onFrame) =>
+          realDeps.startCapture((pcm) => {
+            const now = Date.now();
+            if (now - lastLevel.current >= LEVEL_EVERY_MS) {
+              lastLevel.current = now;
+              setLevel(rms(pcm));
+            }
+            onFrame(pcm);
+          }),
+      },
+    );
+    ctl.current = c;
+    await c.start();
+  }, [appId, onEvent, store]);
+
+  const end = useCallback(() => ctl.current?.end(), []);
+
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(t);
+  }, [live]);
+
+  useEffect(() => () => ctl.current?.end(), []);
+
+  return { call, transcript, phase, callerTalking, speaker, level: live ? level : 0, maxCallS, elapsed, start, end };
+}

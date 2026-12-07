@@ -74,7 +74,7 @@ export default function AppsPage() {
   ];
   return (
     <Box>
-      <PageHeader title="Apps" actions={<Button variant="contained" onClick={openCreate}>Create app</Button>} />
+      <PageHeader title="Apps" actions={<><Button component={RouterLink} to="/talk" variant="outlined">Talk to an app</Button><Button variant="contained" onClick={openCreate}>Create app</Button></>} />
       {apps.isError && <Alert severity="error" sx={{ mb: 4 }}>{errorMessage(apps.error)}</Alert>}
       <DataTable label="Apps" columns={columns} rows={apps.data ?? []} getRowId={(a) => a.id} loading={apps.isLoading}
         onRowClick={(a) => void navigate(`/apps/${a.id}`)}

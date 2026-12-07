@@ -54,7 +54,7 @@ it("explains a denied microphone", async () => {
   });
   const { ctl, last } = setup(denied);
   await ctl.start();
-  expect(last()).toMatchObject({ status: "error", message: expect.stringContaining("Allow microphone access") });
+  expect(last()).toMatchObject({ status: "error", message: expect.stringContaining("allow microphone access") });
 });
 
 it("auth_failed error and 4401 close ask the user to sign in again", async () => {
