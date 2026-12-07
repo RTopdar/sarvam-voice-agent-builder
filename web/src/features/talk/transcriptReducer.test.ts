@@ -57,3 +57,11 @@ it("turn.done clears a stale partial", () => {
   ]);
   expect(s.partial).toBeNull();
 });
+
+it("latest keeps each timing's newest value and its identity across deltas", () => {
+  const done = (turn: string, latency: object): ServerEvent => ({ type: "turn.done", turn_id: turn, cost_inr: null, latency, usage: [], interrupted: false });
+  const s = run([done("t1", { greet_ms: 700, gap_ms: 900 }), done("t2", { greet_ms: null, gap_ms: 800 })]);
+  expect(s.latest).toEqual({ greet_ms: 700, gap_ms: 800 });
+  expect(transcriptReducer(s, delta("x", A, "t3")).latest).toBe(s.latest);
+  expect(transcriptReducer(s, { type: "transcript.final", utterance_id: 1, text: "hi", language: null }).latest).toBe(s.latest);
+});

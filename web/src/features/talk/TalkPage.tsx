@@ -53,7 +53,7 @@ export default function TalkPage() {
           </Typography>
         )}
         <TranscriptPane transcript={c.transcript} agents={agents.data ?? []} />
-        <LatencyStrip items={c.transcript.items} />
+        <LatencyStrip latest={c.transcript.latest} />
         <NumbersHelp />
       </Stack>
     );

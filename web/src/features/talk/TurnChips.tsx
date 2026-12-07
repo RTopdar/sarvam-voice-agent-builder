@@ -4,7 +4,7 @@ import { SectionCard } from "../../components/SectionCard";
 import { StatCard } from "../../components/StatCard";
 import { formatMs } from "../../lib/format";
 import type { TurnLatency } from "../../types/api";
-import type { TranscriptItem, TurnSummary } from "./transcriptReducer";
+import type { TurnSummary } from "./transcriptReducer";
 
 const TIPS = {
   cost: "Computed cost: what this turn cost in rupees, worked out from the model prices. \"price unknown\" means a price is missing on the Prices page.",
@@ -36,26 +36,16 @@ export function TurnChips({ done }: { done: TurnSummary }) {
   );
 }
 
-const latest = (items: TranscriptItem[], pick: (l: TurnLatency) => number | null | undefined) => {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i];
-    const v = it?.kind === "agent" && it.done ? pick(it.done.latency) : null;
-    if (v != null) return `${Math.round(v)}`;
-  }
-  return "—";
-};
-
-export const LatencyStrip = memo(function LatencyStrip({ items }: { items: TranscriptItem[] }) {
-  const cell = (label: string, pick: (l: TurnLatency) => number | null | undefined, note: string) => {
-    const value = latest(items, pick);
-    return <StatCard label={label} value={value} unit={value === "—" ? undefined : "ms"} footnote={note} />;
-  };
+export const LatencyStrip = memo(function LatencyStrip({ latest }: { latest: TurnLatency }) {
+  const cell = (label: string, v: number | null | undefined, note: string) => (
+    <StatCard label={label} value={v == null ? "—" : `${Math.round(v)}`} unit={v == null ? undefined : "ms"} footnote={note} />
+  );
   return (
     <SectionCard title="Latest timings" description="Updates after every turn.">
       <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" } }}>
-        {cell("Greeting", (l) => l.greet_ms, "Time until the agent's first hello")}
-        {cell("End of speech detected", (l) => l.eos_ms, "How fast we noticed you stopped")}
-        {cell("First reply sound", (l) => l.gap_ms, "From you stopping to the agent's voice")}
+        {cell("Greeting", latest.greet_ms, "Time until the agent's first hello")}
+        {cell("End of speech detected", latest.eos_ms, "How fast we noticed you stopped")}
+        {cell("First reply sound", latest.gap_ms, "From you stopping to the agent's voice")}
       </Box>
     </SectionCard>
   );
