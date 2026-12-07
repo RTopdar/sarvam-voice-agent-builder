@@ -103,6 +103,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [web_templates](/doc/feature/web_templates.md) — prompt templates
 - [web_prices](/doc/feature/web_prices.md) — price table
 - [web_latency](/doc/feature/web_latency.md) — latency dashboard and probe dialog
+- [web_conversations](/doc/feature/web_conversations.md) — conversation list/detail, health summary and response-gap card
 
 ### Infra and scripts
 - [infra_docker_env](/doc/feature/infra_docker_env.md) — docker-compose, .env, run steps

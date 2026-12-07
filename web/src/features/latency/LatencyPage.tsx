@@ -9,10 +9,12 @@ import { errorMessage } from "../../lib/apiError";
 import type { LatencyStats } from "../../types/api";
 import { useListLatencyQuery } from "./latencyApi";
 import { LatencyTable } from "./LatencyTable";
+import { GapBreakdownCard } from "./GapBreakdownCard";
+import { HealthSummary } from "./HealthSummary";
 import { ProbeDialog } from "./ProbeDialog";
 import { TtftChart } from "./TtftChart";
 
-const STAGES = ["llm", "stt", "tts", "eos", "e2e"];
+const STAGES = ["llm", "stt", "tts", "eos", "e2e", "greet"];
 const DAYS = [1, 7, 30];
 const nums = (xs: (number | null)[]) => xs.filter((x): x is number => x !== null);
 
@@ -54,6 +56,7 @@ export default function LatencyPage() {
       <PageHeader title="Latency" actions={<Button variant="contained" onClick={() => setProbing(true)}>Run probe</Button>}
         description="Measured on this deployment; not vendor-advertised numbers. TTFT is time to the first spoken word (reasoning tokens excluded)." />
       <Stack spacing={6}>
+        <HealthSummary days={days} />
         <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
           <TextField select label="Source" value={source} onChange={(e) => setSource(e.target.value)} sx={{ minWidth: 140 }}>
             <MenuItem value="">All</MenuItem><MenuItem value="probe">probe</MenuItem><MenuItem value="live">live</MenuItem>
@@ -74,6 +77,7 @@ export default function LatencyPage() {
         ) : latency.data && (
           <>
             <Summary rows={rows} gapRows={gap.data ?? []} />
+            <GapBreakdownCard days={days} />
             <LatencyTable rows={rows} />
             <Stack spacing={2}>
               <TextField select label="Chart model" value={shown} onChange={(e) => setChartModel(e.target.value)} sx={{ maxWidth: 320 }}>
