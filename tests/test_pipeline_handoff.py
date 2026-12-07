@@ -11,6 +11,7 @@ from vap.models import Conversation, HandoffEvent, UsageEvent
 from vap.models.enums import Stage
 from vap.runtime.events import HandoffEv, TurnDone
 from vap.runtime.tracing import CallTracer
+from vap.services.runtime_prompt import CallerContext
 
 TRANSFER = [[tool_calls(("c1", "transfer_to", TRANSFER_ARGS)), usage(20, 5)]]
 CONFIRM = [[content("As per the info I received, you want a refund, am I correct?"), usage(30, 10)]]
@@ -82,5 +83,27 @@ async def test_handoff_turn_records_two_llm_usage_rows(session_factory) -> None:
 
 @pytest.mark.parametrize("name", ["Jo", "Al"])
 def test_short_caller_name_redacted_on_word_boundary(name: str) -> None:
-    tracer = CallTracer(None, uuid4(), name)
+    tracer = CallTracer(None, uuid4(), CallerContext(uuid4(), name, "en-IN"))
     assert tracer.redact(f"hi {name.lower()}, ok? {name}son stays") == f"hi [caller], ok? {name}son stays"
+
+
+@pytest.mark.parametrize(
+    ("language", "text"),
+    [
+        ("hi-IN", "मेरा नाम आशा है"),
+        ("bn-IN", "আমার নাম আশা"),
+        ("hi-IN", "mera naam Aasha hai"),  # romanised spellings escape the name pattern too
+        ("unknown", "my name is Aasha"),
+        ("en-IN", "my name is आशा"),  # an English call where speech recognition wrote native script
+    ],
+)
+def test_no_text_is_traced_when_the_name_cannot_be_redacted(language: str, text: str) -> None:
+    tracer = CallTracer(None, uuid4(), CallerContext(uuid4(), "Asha", language))
+    assert tracer.redact_any({"caller": text, "history_messages": 2}) == {
+        "caller": f"[{len(text)} chars]", "history_messages": 2,
+    }  # fmt: skip
+
+
+def test_english_text_with_punctuation_and_symbols_is_still_traced() -> None:
+    tracer = CallTracer(None, uuid4(), CallerContext(uuid4(), "Asha", "en-IN"))
+    assert tracer.redact("Asha’s café bill is ₹20 – ok…") == "[caller]’s café bill is ₹20 – ok…"

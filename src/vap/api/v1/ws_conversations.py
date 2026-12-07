@@ -176,7 +176,7 @@ async def _session_closed(session: CallSession) -> Outcome:
 def _build_session(ws: WebSocket, settings: Settings, call: CallState, user: User) -> CallSession:
     state = ws.app.state
     stt, tts, chat = state.providers
-    tracer = CallTracer(state.langfuse, call.conversation_id, user.full_name)
+    tracer = CallTracer(state.langfuse, call.conversation_id, call.caller)
     deps = TurnDeps(state.session_factory, settings, chat, tts, tracer)
     call.session_start_at = deps.clock()
     vad_cfg = VadConfig(

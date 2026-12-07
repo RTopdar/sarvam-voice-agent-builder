@@ -72,14 +72,13 @@ async def main() -> None:
             await s.commit()
             for obj in (app, user, agent, conv):
                 await s.refresh(obj)
-        tracer = CallTracer(None, conv.id, "Riya")  # no Langfuse; the tracer still redacts the name
+        caller = CallerContext(user.id, "Riya", "en-IN")
+        tracer = CallTracer(None, conv.id, caller)  # no Langfuse; the tracer still redacts the name
         deps = TurnDeps(
             factory, settings, lambda a: make_chat_model(a, key), sarvam_tts_factory(key), tracer,
             time.monotonic,
         )
-        state = CallState(
-            conv.id, user.id, app, agent.id, CallerContext(user.id, "Riya", "en-IN"), 0, time.monotonic()
-        )
+        state = CallState(conv.id, user.id, app, agent.id, caller, 0, time.monotonic())
         hello = "Hello, what can you help me with?"
         inp = TurnInput(hello, TurnKind.caller, 1, time.monotonic(), None, None, 0)
         audio_bytes, done = 0, None

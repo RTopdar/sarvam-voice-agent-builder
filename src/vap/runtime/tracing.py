@@ -1,7 +1,8 @@
 """Manual Langfuse tracing: one trace per turn, the caller's name never leaves the process.
 
 The LangChain Langfuse callback is deliberately not used: it would ship the system prompt, which
-carries the caller's name. Generations are written here with redacted input and output.
+carries the caller's name. Generations are written here with redacted input and output. The name can
+only be redacted from Latin-script English: for any other call or text, only lengths are sent.
 """
 
 import re
@@ -13,8 +14,11 @@ from uuid import UUID
 import structlog
 from langfuse import Langfuse, propagate_attributes
 
+from vap.services.runtime_prompt import CallerContext
+
 log = structlog.get_logger()
 CALLER_PLACEHOLDER = "[caller]"
+LAST_LATIN_CODEPOINT = 0x24F  # end of Latin Extended-B
 
 
 class TurnSpan:
@@ -48,8 +52,9 @@ class TurnSpan:
 class CallTracer:
     """Opens one Langfuse trace per turn for a call. `langfuse=None` turns tracing off entirely."""
 
-    def __init__(self, langfuse: Langfuse | None, conversation_id: UUID, caller_name: str | None) -> None:
+    def __init__(self, langfuse: Langfuse | None, conversation_id: UUID, caller: CallerContext) -> None:
         self._langfuse, self._session_id = langfuse, str(conversation_id)
+        self._english, caller_name = caller.language.startswith("en-"), caller.name
         # privacy: the caller's full name and each of its words are redacted from everything traced
         parts = [caller_name or "", *(caller_name or "").split()]
         names = sorted({p for p in parts if p}, key=len, reverse=True)
@@ -58,7 +63,10 @@ class CallTracer:
         self._pattern = re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE) if names else None
 
     def redact(self, text: str) -> str:
-        """Replace the caller's name in `text` with `[caller]`."""
+        """Replace the caller's name in `text` with `[caller]`, or all of `text` with its length."""
+        # privacy: speech recognition and the model write the name in native script, which we cannot match
+        if not self._english or any(c.isalpha() and ord(c) > LAST_LATIN_CODEPOINT for c in text):
+            return f"[{len(text)} chars]"
         return self._pattern.sub(CALLER_PLACEHOLDER, text) if self._pattern else text
 
     def redact_any(self, value: Any) -> Any:

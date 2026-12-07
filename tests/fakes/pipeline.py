@@ -116,7 +116,7 @@ class Rig:
             self.tts_made.append(tts)
             return tts
 
-        tracer = CallTracer(self.langfuse, self.conv.id, CALLER_NAME)  # type: ignore[arg-type]
+        tracer = CallTracer(self.langfuse, self.conv.id, self.state().caller)  # type: ignore[arg-type]
         return TurnDeps(
             self.factory, get_settings(), lambda a: self.chats[a.slug], tts_factory, tracer, self.clock
         )
