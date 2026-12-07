@@ -29,10 +29,13 @@ from vap.voice.protocols import (
 
 ChatModelFactory = Callable[[Agent], BaseChatModel]
 
+# fake audio length: 10 ms of silence per character of text
 MS_PER_CHAR = 10
 
 
 class StubStt:
+    """Fake STT: a partial "stub" per audio chunk, and the final "stub transcript" when the utterance ends."""
+
     def __init__(self, cfg: SttConfig) -> None:
         self.cfg, self.closed = cfg, False
         self._queue: asyncio.Queue[SttEvent | None] = asyncio.Queue()
@@ -57,6 +60,8 @@ class StubStt:
 
 
 class StubTts:
+    """Fake TTS: each sentence yields silent PCM sized to its length, and `spoken` records what was said."""
+
     def __init__(self, cfg: TtsConfig) -> None:
         self.cfg = cfg
         self.spoken: list[tuple[str, str]] = []
@@ -114,6 +119,7 @@ async def _stub_tts(cfg: TtsConfig) -> TtsSession:
 
 
 def providers_for(settings: Settings) -> tuple[SttFactory, TtsFactory, ChatModelFactory]:
+    """The STT, TTS and chat factories for this process: stubs in `stub` mode, Sarvam otherwise."""
     if settings.voice_providers == "stub":
         return _stub_stt, _stub_tts, lambda _agent: EchoChatModel()
     key = settings.sarvam_api_key

@@ -1,3 +1,10 @@
+"""The LLM step of a turn: a LangChain agent on Sarvam, streamed as text deltas plus a handoff request.
+
+Where it sits: after STT produced the caller's text and before TTS. `stream_llm_turn` turns the
+model's stream into `ContentDelta`s (text to speak), at most one `HandoffRequested`, and a final
+`LlmDone` carrying usage for the ledger.
+"""
+
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import aclosing
@@ -25,11 +32,15 @@ MS = 1000
 
 @dataclass
 class ContentDelta:
+    """A piece of the reply text to speak, in arrival order."""
+
     text: str
 
 
 @dataclass
 class HandoffRequested:
+    """The model asked to transfer the caller to `target` (an agent slug)."""
+
     target: str
     issue_summary: str
     announcement: str
@@ -37,6 +48,8 @@ class HandoffRequested:
 
 @dataclass
 class LlmDone:
+    """Last event of a pass: usage for billing, timings, and why the reply was empty or refused."""
+
     units: Units
     ttft_ms: int | None
     total_ms: int
@@ -50,8 +63,12 @@ LlmEvent = ContentDelta | HandoffRequested | LlmDone
 
 
 def make_chat_model(agent: Agent, api_key: SecretStr, **clients: Any) -> BaseChatModel:
-    """`clients` (client=, async_client=) are reused across passes; without them each call builds its own."""
-    params = {k: v for k, v in agent.model_params.items() if k != "stream_options"}  # D-LLM-2: never sent
+    """Chat model for one agent, with its model parameters.
+
+    `clients` (client=, async_client=) are reused across passes; without them each call builds its own.
+    """
+    # D-LLM-2: stream_options is dropped; usage still arrives on a trailing chunk
+    params = {k: v for k, v in agent.model_params.items() if k != "stream_options"}
     fields: dict[str, Any] = {"model_name": agent.model_name, "streaming": True, "sarvam_api_key": api_key}
     return ChatSarvam(**fields, **params, **clients)
 
@@ -59,6 +76,7 @@ def make_chat_model(agent: Agent, api_key: SecretStr, **clients: Any) -> BaseCha
 def build_agent(
     model: BaseChatModel, tools: list[BaseTool], settings: Settings, conversation_calls_used: int = 0
 ) -> CompiledAgent:
+    """LangChain agent loop with the tool-call and model-call caps applied for this turn."""
     # built per turn, not cached: about 1.5 ms (D-LLM-6); the system prompt travels in the input messages
     middleware = limit_middleware(settings, conversation_calls_used=conversation_calls_used)
     return create_agent(model, tools=tools, middleware=middleware)
@@ -70,7 +88,10 @@ def partial_units(content_so_far: str, prompt_tokens_est: int) -> Units:
 
 
 def _transfer(message: AIMessageChunk | None, failed: set[str]) -> tuple[str, HandoffRequested] | None:
-    """The message's transfer_to call, unless its tool result was an error (the loop went on, D-LLM-4)."""
+    """The message's transfer_to call, unless its tool result was an error (the loop went on, D-LLM-4).
+
+    Returns the call id with the request, so the caller can match it to the tool result.
+    """
     for call in message.tool_calls if message else []:
         if call["name"] != "transfer_to" or call["id"] in failed:
             continue
@@ -128,14 +149,16 @@ async def stream_llm_turn(
             if not isinstance(chunk, AIMessageChunk):
                 continue
             if current is not None and chunk.id != current.id:
+                # a new model message began: the previous one is complete, so check its tool calls
                 if found := _transfer(current, failed):
                     handoff = found[1]
                     break
                 current = None
             current = chunk if current is None else current + chunk
+            # reasoning is counted for billing only; it is never spoken (D-LLM-1)
             reasoning_chars += len(str(chunk.additional_kwargs.get("reasoning_content") or ""))
             length_cut = length_cut or chunk.response_metadata.get("finish_reason") == "length"
-            if chunk.usage_metadata:
+            if chunk.usage_metadata:  # D-LLM-2: usage comes on a trailing chunk with empty content
                 got_usage = True
                 in_tokens += chunk.usage_metadata["input_tokens"]
                 out_tokens += chunk.usage_metadata["output_tokens"]

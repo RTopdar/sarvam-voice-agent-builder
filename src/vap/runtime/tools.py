@@ -1,3 +1,9 @@
+"""Tool wrapper for the voice agent: idempotent results, repeat and call caps, and a ledger row per call.
+
+Side-effecting tools are deduplicated per conversation, read-only ones per turn. The messages below
+are what the model reads back in place of a result, so the agent can carry on without the tool.
+"""
+
 import asyncio
 import hashlib
 import json
@@ -28,6 +34,8 @@ ERROR_MESSAGE = "The tool failed; answer without it."
 
 @dataclass
 class ToolCtx:
+    """Per-pass context shared by the tools of one agent pass; the counters are updated as calls run."""
+
     conversation_id: UUID
     run_id: UUID
     agent_id: UUID
@@ -148,6 +156,7 @@ def guard_tool(tool: BaseTool, ctx: ToolCtx, *, side_effecting: bool, repeat_lim
             .where(col(ToolCall.run_id) == ctx.run_id, col(ToolCall.args_hash) == args_hash)
         )
         hit, seen = await _lookup(ctx, by_key, in_turn)
+        # the same call again and again in one turn is a loop: refuse it so the model moves on
         if seen >= repeat_limit:
             await _record(ctx, row("refused", REPEAT_MESSAGE, unique_key=extra_key()))
             return REPEAT_MESSAGE
@@ -163,6 +172,7 @@ def guard_tool(tool: BaseTool, ctx: ToolCtx, *, side_effecting: bool, repeat_lim
             await _record(ctx, row("capped", CAP_MESSAGE, unique_key=extra_key()))
             return CAP_MESSAGE
         if side_effecting:
+            # claim the key before running, so a duplicate that races us cannot run the tool twice
             claimed = await _claim(ctx, row("pending", ""))
             if claimed is None:
                 return ERROR_MESSAGE
@@ -196,6 +206,7 @@ def guard_tool(tool: BaseTool, ctx: ToolCtx, *, side_effecting: bool, repeat_lim
 def limit_middleware(
     settings: Settings, *, conversation_calls_used: int = 0
 ) -> list[AgentMiddleware[Any, Any, Any]]:
+    """Per-turn caps for the agent loop: tool calls (the rest of the conversation budget) and model calls."""
     left = max(settings.max_tool_calls_per_conversation - conversation_calls_used, 0)
     run_limit = min(settings.max_tool_calls_per_turn, left)
     return [

@@ -22,6 +22,7 @@ HANGOVER_S = 0.7
 
 
 async def main() -> None:
+    """Drive the Sarvam STT session directly: stream the fixture, send the hangover, end the utterance."""
     key = require_live("check_stt")
     with wave.open(str(FIXTURE)) as w:
         pcm = w.readframes(w.getnframes())
@@ -29,6 +30,7 @@ async def main() -> None:
     guard = SpendGuard(Decimal("1"), max_audio_s=15, max_tts_chars=0, max_llm_calls=0)
     guard.charge_stt(seconds)
 
+    # manual endpointing: this script, not the server, decides the speech is over (D-STT-2)
     session = await sarvam_stt_factory(SecretStr(key))(SttConfig("en-IN"))
     partials = 0
     final: SttFinal | None = None
@@ -52,6 +54,7 @@ async def main() -> None:
         for i in range(0, len(pcm), CHUNK * 2):
             await session.send_audio(pcm[i : i + CHUNK * 2])
             await asyncio.sleep(0.032)
+        # the 700 ms hangover of silence, as the VAD would send it (D-STT-2), then end the utterance
         await session.send_audio(bytes(int(HANGOVER_S * 32000)))
         await session.end_utterance()
         async with asyncio.timeout(15):

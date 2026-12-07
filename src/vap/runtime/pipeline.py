@@ -1,4 +1,8 @@
-"""Transport-agnostic turn pipeline: one async generator per turn, the WebSocket is only an adapter.
+"""One caller turn, from the final transcript to spoken audio: LLM -> sentences -> TTS -> speaker.
+
+Where it sits: the VAD and STT (audio_in) hand a final transcript to call_session, which starts
+`run_turn` here. Each turn runs the LLM for the active agent, cuts its text into sentences, sends
+each sentence to TTS and yields the audio as raw bytes. The WebSocket route is only an adapter.
 
 Order: AudioStart, deltas interleaved with audio, [HandoffEv, announcement audio in the outgoing voice,
 incoming agent run], AudioStop, TurnDone. Cancelling the consumer (barge-in) persists what was
@@ -64,6 +68,8 @@ BRIEFING_LINES = 2  # recent caller lines the incoming agent sees
 
 @dataclass
 class TurnDeps:
+    """Everything a turn needs from outside, passed in so tests and live checks can swap providers."""
+
     session_factory: async_sessionmaker[AsyncSession]
     settings: Settings
     chat_factory: ChatModelFactory
@@ -74,12 +80,16 @@ class TurnDeps:
 
 @dataclass
 class _Audio:
+    """One TTS audio chunk, tagged with the sentence it belongs to."""
+
     index: int  # sentence number within the segment
     pcm: bytes
 
 
 @dataclass
 class _Flow:
+    """Progress of one `speak()` run. It ends when the LLM is done and TTS has finished every sentence."""
+
     sent: int = 0  # sentences handed to TTS
     done: int = 0  # sentences TTS finished
     llm_over: bool = False
@@ -88,11 +98,14 @@ class _Flow:
 
 
 async def _lines(text: str) -> AsyncIterator[LlmEvent]:
+    """A scripted line (handoff announcement or apology) shaped like an LLM stream, so no model is called."""
     yield ContentDelta(text)
 
 
 @dataclass
 class _Turn:
+    """State of one turn while it runs: the open run row, the TTS session and the segments spoken so far."""
+
     deps: TurnDeps
     state: CallState
     inp: TurnInput
@@ -106,6 +119,7 @@ class _Turn:
     first_audio_at: float | None = field(default=None, init=False)
 
     def _first_audio(self) -> None:
+        """Record the response gap (caller's end of speech to first audio) and, on the greeting, greet_ms."""
         if self.first_audio_at is not None:
             return
         now = self.first_audio_at = self.deps.clock()
@@ -168,7 +182,8 @@ class _Turn:
                     log.warning("turn.empty_answer", turn_id=str(self.turn_id), length_cut=cut)
                     await say(FALLBACK_TEXT if cut else APOLOGY_TEXT)
             except Exception as exc:  # noqa: BLE001
-                seg.llm_called = False  # no usage chunk, nothing to bill
+                # the call died before its usage chunk: nothing to bill, the apology is a scripted line
+                seg.llm_called = False
                 log.warning("turn.llm_failed", turn_id=str(self.turn_id), error=type(exc).__name__)
                 out.put_nowait(ErrorEv(code="llm_failed", message="The agent could not answer"))
                 await say(APOLOGY_TEXT)
@@ -211,6 +226,11 @@ class _Turn:
     async def agent_pass(
         self, agent: Agent, briefing: HandoffBriefing | None, *, may_hand_off: bool
     ) -> Out:
+        """One LLM pass for one agent: build its prompt and tools, speak the reply, bill the usage.
+
+        `may_hand_off` is False for the incoming agent of a transfer: a second hop in the same turn
+        is refused by not offering the transfer tool at all.
+        """
         deps, state = self.deps, self.state
         parts = build_system_prompt(state.app, agent, state.caller, briefing, self.roster)
         user_text = self.inp.text if self.inp.text is not None else GREETING_CUE
@@ -236,6 +256,10 @@ class _Turn:
             self.span.generation(agent.slug, agent.model_name, prompt, seg.text, usage)
 
     async def hand_off(self, agent: Agent, first: Segment) -> Out:
+        """Carry out a transfer requested in `first`: announce it in the outgoing voice, then run the target.
+
+        An unknown target is not fatal: the caller hears an apology and the outgoing agent keeps the call.
+        """
         request = first.handoff
         target = allowed_targets(agent, self.roster).get(request.target) if request else None
         if request is None:
@@ -264,19 +288,25 @@ class _Turn:
         result.active_agent_id, result.handoff_count = target.id, state.handoff_count
         self.span.event("handoff", {"from": agent.slug, "to": target.slug})
         language, rate = state.caller.language, self.deps.settings.tts_sample_rate
-        await self.tts.reconfigure(tts_config_for(target, language, rate))  # D-TTS-3
+        await self.tts.reconfigure(tts_config_for(target, language, rate))  # D-TTS-3: new voice, new socket
         said = [m.content for m in self.history if isinstance(m, HumanMessage)]
         said = [str(c) for c in said] + ([self.inp.text] if self.inp.text else [])
+        # the incoming agent gets the issue and the caller's last lines, not the whole history
         briefing = HandoffBriefing(agent.name, request.issue_summary, said[-BRIEFING_LINES:])
         async with aclosing(self.agent_pass(target, briefing, may_hand_off=False)) as incoming:
             async for item in incoming:
                 yield item
+        # the transfer counts as confirmed when the new agent's reply contains a question
         record.confirmed = "?" in result.segments[-1].text
         if not record.confirmed:
             log.warning("handoff.unconfirmed", turn_id=str(self.turn_id), to_agent=target.slug)
 
 
 async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
+    """Run one turn end to end and yield its events and audio; always ends with TurnDone (or ErrorEv).
+
+    The turn row is opened first and closed in `finally`, so every turn is persisted, cut off or not.
+    """
     settings, clock = deps.settings, deps.clock
     started = clock()
     async with deps.session_factory() as db:
@@ -290,6 +320,7 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
     state.active_agent_id = agent.id
     history = history_messages(messages, state.app.history_window)
     result = TurnResult(inp)
+    # kept in its own task: a barge-in that cancels this generator must not abort the commit midway
     opening = asyncio.ensure_future(_open(deps, state, inp))
     try:
         turn = await asyncio.shield(opening)
@@ -309,6 +340,7 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
             run = _Turn(deps, state, inp, turn.id, tts, span, result, roster, history, calls_used)
             yield AudioStart(turn_id=turn.id, agent_id=agent.id)
             try:
+                # handoff guard: at the per-call cap the transfer tool is not offered this turn
                 may_hand_off = state.handoff_count < settings.max_handoffs_per_conversation
                 async with aclosing(run.agent_pass(agent, None, may_hand_off=may_hand_off)) as first:
                     async for item in first:
@@ -344,6 +376,7 @@ async def _unstoppable[T](work: Coroutine[Any, Any, T]) -> T:
 
 
 async def _wrap_up(deps: TurnDeps, tts: TtsSession | None, turn, result: TurnResult):  # noqa: ANN001, ANN202
+    """Close the TTS socket and write the turn to the database; returns the usage events for TurnDone."""
     if tts is not None:
         with contextlib.suppress(Exception):
             await tts.close()
@@ -355,10 +388,12 @@ async def _wrap_up(deps: TurnDeps, tts: TtsSession | None, turn, result: TurnRes
 
 
 async def _open(deps: TurnDeps, state: CallState, inp: TurnInput):  # noqa: ANN202
+    """Open the turn row and store the caller's line in its own session."""
     async with deps.session_factory() as db:
         return await open_turn(db, state, inp)
 
 
 async def _persist(deps: TurnDeps, turn, result: TurnResult):  # noqa: ANN001, ANN202
+    """Write the turn's messages, handoffs, usage and latency in one session."""
     async with deps.session_factory() as db:
         return await close_turn(db, deps.settings, turn, result)

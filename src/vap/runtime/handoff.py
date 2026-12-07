@@ -1,3 +1,10 @@
+"""Agent transfers: which agents a caller can be handed to, the transfer tool, and its loop guards.
+
+Hub and spoke: the orchestrator can transfer to any active department, and a department can only
+transfer back to the orchestrator. The LLM asks for a transfer by calling `transfer_to`; the turn
+runner (pipeline.py) performs it. Nothing here moves the caller by itself.
+"""
+
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
@@ -9,6 +16,7 @@ from vap.models.agent import Agent
 if TYPE_CHECKING:
     from vap.runtime.tools import ToolCtx
 
+# the reserved key a department uses to hand the caller back to the orchestrator
 ORCHESTRATOR_TARGET = "orchestrator"
 HANDOFF_OK = "transferring"
 HANDOFF_CAP_MESSAGE = "Handoff refused: too many transfers in this call. Help the caller yourself."
@@ -40,7 +48,10 @@ def handoff_allowed(
 
 
 def make_transfer_tool(targets: Sequence[str], ctx: "ToolCtx | None" = None) -> BaseTool:
-    """With `ctx`, refuses per `handoff_allowed`; the runner treats any result but HANDOFF_OK as refused."""
+    """Build the `transfer_to` tool whose `target` accepts only `targets`.
+
+    With `ctx`, refuses per `handoff_allowed`; the runner treats any result but HANDOFF_OK as refused.
+    """
     # an off-enum target fails schema validation: the loop continues with an error ToolMessage (D-LLM-4)
     args: type[BaseModel] = create_model(
         "TransferArgs",
@@ -75,6 +86,7 @@ def tools_for_turn(
     extra: Sequence[BaseTool],
     ctx: "ToolCtx | None" = None,
 ) -> list[BaseTool]:
+    """Tools for one LLM pass: the transfer tool (if allowed and a target exists) plus `extra`."""
     targets = allowed_targets(agent, roster)
     handoff = [make_transfer_tool(list(targets), ctx)] if handoff_allowed and targets else []
     return [*handoff, *extra]

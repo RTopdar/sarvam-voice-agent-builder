@@ -20,6 +20,7 @@ SENTENCES = ["Thanks for calling, how can I help you today?", "Let me look up yo
 
 
 async def main() -> None:
+    """Speak two sentences through the Sarvam TTS adapter and check that audio and completions come back."""
     key = require_live("check_tts")
     guard = SpendGuard(Decimal("1"), max_audio_s=0, max_tts_chars=200, max_llm_calls=0)
     for s in SENTENCES:
@@ -28,7 +29,7 @@ async def main() -> None:
     session = await sarvam_tts_factory(SecretStr(key))(cfg)
     pcm_bytes, done, ttfb_ms = 0, 0, None
     try:
-        t0 = time.perf_counter()
+        t0 = time.perf_counter()  # the timer starts before the first speak, so TTFB includes the cold connect
         for s in SENTENCES:
             await session.speak(s)
         async with asyncio.timeout(20):

@@ -30,13 +30,14 @@ SYSTEM = "You are a front desk agent. Be brief. When asked to transfer, call tra
 
 
 async def main() -> None:
+    """Two real model passes: a plain reply, then a forced transfer_to that must produce one handoff."""
     key = require_live("check_llm")
     guard = SpendGuard(Decimal("1"), max_audio_s=0, max_tts_chars=0, max_llm_calls=3)
     agent = Agent(app_id=uuid4(), name="a", slug="a", description="d", instructions="i")
     model = make_chat_model(agent, SecretStr(key))
 
     guard.charge_llm()
-    graph = build_agent(model, [], Settings())
+    graph = build_agent(model, [], Settings())  # no tools: a plain reply
     hello = [SystemMessage(SYSTEM), HumanMessage("Say hello in one sentence.")]
     events = [e async for e in stream_llm_turn(graph, hello)]
     text = "".join(e.text for e in events if isinstance(e, ContentDelta))
@@ -47,6 +48,7 @@ async def main() -> None:
     print(f"turn: {text!r} units={done.units} ttft_ms={done.ttft_ms} estimated={done.estimated}")
 
     guard.charge_llm()
+    # the transfer tool alone, as the runner offers it (D-LLM-3: a lone transfer is one model call)
     graph = build_agent(model, [make_transfer_tool(["billing"])], Settings())
     ask = "My invoice is wrong. Transfer me to billing now with transfer_to."
     events = [e async for e in stream_llm_turn(graph, [SystemMessage(SYSTEM), HumanMessage(ask)])]

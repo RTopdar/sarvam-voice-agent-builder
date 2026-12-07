@@ -18,11 +18,14 @@ CALLER_PLACEHOLDER = "[caller]"
 
 
 class TurnSpan:
+    """The Langfuse span of one turn; every method is a no-op when tracing is off or failed."""
+
     def __init__(self, tracer: "CallTracer", span: Any | None) -> None:
         self._tracer, self._span = tracer, span
         self.trace_id: str | None = getattr(span, "trace_id", None)
 
     def generation(self, name: str, model: str, prompt: Any, output: str, usage: dict[str, int]) -> None:
+        """Record one LLM pass with its prompt and reply, both redacted, and its token usage."""
         self._safe(
             lambda sp: sp.start_observation(
                 name=name, as_type="generation", model=model, usage_details=usage,
@@ -43,8 +46,11 @@ class TurnSpan:
 
 
 class CallTracer:
+    """Opens one Langfuse trace per turn for a call. `langfuse=None` turns tracing off entirely."""
+
     def __init__(self, langfuse: Langfuse | None, conversation_id: UUID, caller_name: str | None) -> None:
         self._langfuse, self._session_id = langfuse, str(conversation_id)
+        # privacy: the caller's full name and each of its words are redacted from everything traced
         parts = [caller_name or "", *(caller_name or "").split()]
         names = sorted({p for p in parts if p}, key=len, reverse=True)
         # whole words only, so "Jo" is hidden but "Jones" is not touched
@@ -52,9 +58,11 @@ class CallTracer:
         self._pattern = re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE) if names else None
 
     def redact(self, text: str) -> str:
+        """Replace the caller's name in `text` with `[caller]`."""
         return self._pattern.sub(CALLER_PLACEHOLDER, text) if self._pattern else text
 
     def redact_any(self, value: Any) -> Any:
+        """`redact` applied to every string inside a nested dict or list; other values pass through."""
         if isinstance(value, str):
             return self.redact(value)
         if isinstance(value, dict):
@@ -65,6 +73,7 @@ class CallTracer:
 
     @contextmanager
     def turn(self, turn_id: UUID, agent_name: str) -> Iterator[TurnSpan]:
+        """Context manager around one turn: yields its span and ends it on exit, even on error."""
         span = None
         if self._langfuse is not None:
             try:

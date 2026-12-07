@@ -1,4 +1,9 @@
-"""Audio-in relay: VAD gate -> STT with lazy connect, in-order buffering and one reconnect (D-STT-2/3/4)."""
+"""Audio-in relay: caller PCM -> VAD gate -> STT, with lazy connect, in-order buffering and one retry.
+
+Where it sits: the first stop after the caller's microphone (over the WebSocket). It emits
+SpeechBegan/SpeechFinished for the UI and turn timing, Partial captions, and a Final per utterance,
+which the call session turns into an agent turn. Only gated speech reaches STT (D-STT-4).
+"""
 
 import asyncio
 import time
@@ -13,28 +18,38 @@ from vap.voice.vad import SpeechAudio, SpeechEnded, SpeechStarted, VadGate
 
 log = structlog.get_logger()
 
+# one resend of the whole utterance on a fresh connection; after that the utterance is given up
 RETRIES_PER_UTTERANCE = 1
 
 
 @dataclass(frozen=True)
 class SpeechBegan:
+    """The caller started speaking; `at_ms` is the first voiced frame of the run."""
+
     at_ms: int
 
 
 @dataclass(frozen=True)
 class SpeechFinished:
+    """The caller stopped. `at_ms` is when the gate decided that (after the hangover);
+    `last_voice_ms` is the end of the last voiced frame, so the difference is the silence wait."""
+
     at_ms: int
     last_voice_ms: int
 
 
 @dataclass(frozen=True)
 class Partial:
+    """A live caption for an utterance; the text replaces the previous partial."""
+
     utterance_id: int
     text: str
 
 
 @dataclass(frozen=True)
 class Final:
+    """The STT's final text for an utterance. `eos_to_final_ms` runs from end-of-speech sent to this."""
+
     utterance_id: int
     text: str
     language: str | None
@@ -43,6 +58,8 @@ class Final:
 
 @dataclass(frozen=True)
 class SttFailed:
+    """The utterance could not be transcribed even after its retry; `reason` is a short code."""
+
     reason: str
 
 
@@ -81,10 +98,12 @@ class AudioIn:
 
     @property
     def forwarded_ms(self) -> int:
+        """Milliseconds of audio actually sent to STT: this is the basis Sarvam bills (D-STT-4)."""
         return self._forwarded_bytes * 1000 // (2 * self._cfg.sample_rate)
 
     @property
     def buffered_bytes(self) -> int:
+        """Bytes of the current utterance held in memory, not yet final."""
         return sum(map(len, self._utt))
 
     @property
@@ -96,6 +115,7 @@ class AudioIn:
         return self._vad.speech_ms
 
     async def push(self, pcm: bytes) -> None:
+        """Run caller PCM through the VAD and queue the resulting events. Never waits on the network."""
         for ev in self._vad.push(pcm):
             match ev:
                 case SpeechStarted():
@@ -110,6 +130,7 @@ class AudioIn:
             self._signal()
 
     async def events(self) -> AsyncIterator[InEvent]:
+        """Yield events in order until `close()` pushes the end marker."""
         while (ev := await self._out.get()) is not None:
             yield ev
 
@@ -118,6 +139,7 @@ class AudioIn:
         await self._idle.wait()
 
     async def close(self) -> float | None:
+        """End an open utterance, close the STT socket, return the billed seconds (None if unknown)."""
         # shortcut: the gate has no end-of-stream flush, so a speech still open here is ended by us
         if self._open and not self._ending:
             self._ending = True
@@ -136,6 +158,7 @@ class AudioIn:
         return self._billed
 
     def _signal(self) -> None:
+        """Wake the worker task (started on first use) that does the network sends."""
         if self._worker is None:
             self._worker = asyncio.create_task(self._run())
         self._idle.clear()
@@ -207,16 +230,18 @@ class AudioIn:
                     await self._on_closed(ev)
 
     def _on_final(self, ev: SttFinal) -> None:
+        """Turn a provider final into our Final, timing it from the moment end-of-speech was sent."""
         eos_at = self._eos_at.pop(ev.utterance_id, None)
         eos_ms = None if eos_at is None else max(0, round((self._clock() - eos_at) * 1000))
-        if self._end_sent:
+        if self._end_sent:  # the utterance is done: clear its buffer before the next one starts
             self._reset_utterance()
-        if not ev.text.strip():
+        if not ev.text.strip():  # silence or noise can give an empty final: it is not a turn
             log.info("stt_empty_final_dropped", utterance_id=ev.utterance_id)
             return
         self._out.put_nowait(Final(ev.utterance_id, ev.text, ev.language, eos_ms))
 
     async def _on_closed(self, ev: SttClosed) -> None:
+        """A socket ended: keep its billed seconds, and retry the open utterance unless we are stopping."""
         if ev.billed_audio_s is not None:
             self._billed = (self._billed or 0.0) + ev.billed_audio_s
         if self._open and not self._stopping:

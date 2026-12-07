@@ -6,11 +6,16 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
-CAP_INR = Decimal("15")
+CAP_INR = Decimal("15")  # total budget for one run of all live checks
 CHECK_CAP_INR = Decimal("1")  # every check's own SpendGuard cap
 
 
 def run_all(checks: list[Path], cap: Decimal = CAP_INR) -> tuple[dict[str, str], Decimal]:
+    """Run each check as its own process and total what they spent.
+
+    A check is skipped (not run) when the worst case would take the total past `cap`. Returns the
+    status of each check by name and the total spend.
+    """
     results: dict[str, str] = {}
     spent = Decimal("0")
     for path in checks:
@@ -31,6 +36,7 @@ def run_all(checks: list[Path], cap: Decimal = CAP_INR) -> tuple[dict[str, str],
 
 
 def main() -> int:
+    """Run every check_*.py here, print a summary, and exit 1 if any check failed."""
     results, spent = run_all(sorted(Path(__file__).parent.glob("check_*.py")))
     for name, status in results.items():
         print(f"{status}  {name}")

@@ -1,4 +1,9 @@
-"""API smoke test of the admin flow against a running server. See scripts/README.md."""
+"""API smoke test of the admin flow against a running server. See scripts/README.md.
+
+Run it after `scripts/dev.sh` has started the API. It creates an app, agents and a template with a
+random suffix, checks them, and deletes what it can at the end. With `--ws` it instead places one
+whole voice call over the WebSocket. The server decides the providers; SMOKE_LIVE=1 only labels the result.
+"""
 
 import asyncio
 import os
@@ -10,20 +15,23 @@ import httpx
 
 BASE = os.environ.get("BASE_URL", "http://localhost:8000").rstrip("/")
 API = f"{BASE}/api/v1"
-failures = 0
+failures = 0  # counted by report(); the exit code is 1 when any check failed
 
 
 def report(name: str, ok: bool, detail: str = "") -> None:
+    """Print one PASS or FAIL line and count the failure."""
     global failures
     failures += not ok
     print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}".rstrip())
 
 
 def skip(name: str, why: str) -> None:
+    """Print a SKIP line for a check that needs something this run does not have (not a failure)."""
     print(f"SKIP  {name}  {why}")
 
 
 def step(name: str, resp: httpx.Response, expect: int, extra: str = "") -> bool:
+    """Check one HTTP response against the expected status; returns whether it matched."""
     ok = resp.status_code == expect
     detail = f"HTTP {resp.status_code}" + (f" {extra}" if extra else "")
     report(name, ok, detail + ("" if ok else f" {resp.text[:200]}"))
@@ -32,8 +40,9 @@ def step(name: str, resp: httpx.Response, expect: int, extra: str = "") -> bool:
 
 def ws_main(email: str, password: str) -> int:
     """`--ws`: one call over the WebSocket. The server picks the providers; SMOKE_LIVE=1 labels it live."""
+    # lets `scripts.live` import when this file runs as a plain script from the repo root
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from scripts.live.check_ws_call import ready_app, run_call
+    from scripts.live.check_ws_call import ready_app, run_call  # reused, not copied
 
     label = "live" if os.environ.get("SMOKE_LIVE") == "1" else "stub"
     client = httpx.Client(timeout=30)
@@ -54,6 +63,10 @@ def ws_main(email: str, password: str) -> int:
 
 
 def main() -> int:
+    """The admin API walk-through: health, login, create and switch agents, prompt preview, then cleanup.
+
+    Returns the process exit code: 0 when every check passed, 1 on any failure, 2 without credentials.
+    """
     email, password = os.environ.get("ADMIN_EMAIL"), os.environ.get("ADMIN_PASSWORD")
     if not email or not password:
         print("Set ADMIN_EMAIL and ADMIN_PASSWORD (the admin printed by scripts/dev.sh).", file=sys.stderr)
@@ -116,7 +129,8 @@ def main() -> int:
         if orch.status_code != 201 or dept.status_code != 201:
             return 1
         orch_id, dept_id = orch.json()["id"], dept.json()["id"]
-        created["agents"] = dept_id  # the orchestrator cannot be deactivated (409 by design)
+        # only the department is recorded for cleanup: the orchestrator cannot be deactivated (409 by design)
+        created["agents"] = dept_id
 
         r = client.get(f"{API}/admin/apps/{app_id}")
         report("app ready", r.status_code == 200 and r.json().get("ready") is True)
@@ -159,6 +173,7 @@ def main() -> int:
             r = httpx.get(f"{API}/admin/apps", timeout=30, headers={"Authorization": f"Bearer {tok}"})
             step("non-admin gets 403 on admin route", r, 403)
 
+        # a real model call that costs money, so it runs only when explicitly asked for
         if os.environ.get("SMOKE_LIVE_PROBE") == "1":
             r = client.post(
                 f"{API}/admin/latency/probe",
@@ -178,7 +193,7 @@ def main() -> int:
 
 
 def cleanup(client: httpx.Client, created: dict[str, str]) -> None:
-    """Best effort; never raises."""
+    """Deactivate what the run created (best effort; never raises). Runs even when a check failed."""
     targets = [f"/admin/agents/{a}" for a in created.get("agents", "").split(",") if a]
     targets += [f"/admin/templates/{created['template']}"] if "template" in created else []
     targets += [f"/admin/apps/{created['app']}"] if "app" in created else []

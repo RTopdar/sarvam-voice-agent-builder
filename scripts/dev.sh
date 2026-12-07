@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # One-command local start: postgres, migrations, seed, admin, API (:8000) and web UI (:5173).
+# Run it from anywhere; it always works from the repository root. It stays in the foreground and
+# Ctrl-C stops the API and the web dev server together. Steps, in order: check tools, make .env,
+# check ports, start postgres, migrate, seed prices and demo data, create the admin, start servers.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,6 +24,7 @@ for arg in "$@"; do
 done
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+# fail early with an install hint, instead of a cryptic error halfway through the run
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found. $2"; }
 
 need uv "Install: https://docs.astral.sh/uv/"
@@ -33,8 +37,10 @@ need docker "Install Docker (with the compose plugin)."
 node_major=$(node -p 'process.versions.node.split(".")[0]')
 [ "$node_major" -ge 22 ] || die "node >= 22 required (found $(node -v))"
 
+# true when something already listens on the port (checked on IPv4 and IPv6)
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || (exec 3<>"/dev/tcp/::1/$1") 2>/dev/null; }
 
+# first run only: copy the example env and give it a fresh JWT secret; an existing .env is never overwritten
 if [ ! -f .env ]; then
   [ -f .env.example ] || die ".env.example missing"
   secret=$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')
@@ -42,7 +48,8 @@ if [ ! -f .env ]; then
   grep -qE '^JWT_SECRET=[0-9a-f]{64}$' .env || die "failed to set JWT_SECRET in .env"
   echo "Created .env with a generated JWT_SECRET."
 fi
-chmod 600 .env
+chmod 600 .env  # the file holds the JWT secret and API keys, so only its owner may read it
+# the key is optional: the script only says so, because just the latency probes and the live model list use it
 if ! grep -qE '^SARVAM_API_KEY=.+' .env; then
   echo "NOTE: SARVAM_API_KEY is empty in .env. Only needed for latency probes and the live model list."
 fi
@@ -54,6 +61,7 @@ fi
 port_busy 8000 && die "port 8000 is already in use"
 [ "$WEB" = 1 ] && port_busy 5173 && die "port 5173 is already in use"
 
+# starts the compose postgres (host port 5436); the health check below waits until it accepts connections
 docker compose up -d postgres
 echo -n "Waiting for postgres"
 for _ in $(seq 1 30); do
@@ -66,11 +74,13 @@ echo
 [ "${state:-}" = healthy ] || die "postgres not healthy after 60s (docker compose logs postgres)"
 
 [ -d .venv ] || uv sync
-uv run alembic upgrade head
-uv run python -m vap.cli seed-prices
-uv run python -m vap.cli seed-demo
+uv run alembic upgrade head  # schema
+uv run python -m vap.cli seed-prices  # price table the ledger costs use
+uv run python -m vap.cli seed-demo  # demo app and agents
 
+# the admin is created only once: an existing account with this email is left untouched
 admin_email="${ADMIN_EMAIL:-admin@example.com}"
+# small Python one-off that prints yes or no; the email goes in through the environment, not the code
 admin_exists=$(ADMIN_CHECK_EMAIL="${admin_email,,}" uv run python - <<'PY'
 import asyncio, os
 from vap.core.config import get_settings
@@ -92,6 +102,7 @@ if [ "$admin_exists" = yes ]; then
   echo "Admin $admin_email already exists; left untouched."
 else
   generated=0
+  # no password given: make a random one, printed once below so the operator can log in
   if [ -z "${ADMIN_PASSWORD:-}" ]; then
     ADMIN_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(16))')
     generated=1
@@ -110,9 +121,10 @@ if [ "$WEB" = 1 ] && [ ! -d web/node_modules ]; then
   (cd web && npm ci)
 fi
 
-mkdir -p .run
+mkdir -p .run  # logs for the two servers go here
 
 pids=()
+# runs on exit or Ctrl-C: ask every server process group to stop, wait briefly, then force-kill
 cleanup() {
   trap - EXIT INT TERM
   for pid in "${pids[@]:-}"; do
@@ -142,6 +154,7 @@ if [ "$WEB" = 1 ]; then
   pids+=($!)
 fi
 
+# poll the API health endpoint for up to about a minute before declaring the start failed
 echo -n "Waiting for API"
 ok=0
 for _ in $(seq 1 30); do

@@ -1,4 +1,9 @@
-"""Sarvam realtime STT adapter (D-STT-1..6): manual endpointing, gated audio, lazy connect."""
+"""Sarvam realtime STT adapter (D-STT-1..6): manual endpointing, gated audio, lazy connect.
+
+Where it sits: behind `audio_in.py`, which decides when an utterance starts and ends. This module
+only speaks Sarvam's socket protocol: send the speech start, audio frames, and the speech end, then
+read partials and finals back. Endpointing is manual, so the VAD in our code, not Sarvam, ends speech.
+"""
 
 import asyncio
 import base64
@@ -18,13 +23,15 @@ from vap.voice.protocols import SttClosed, SttConfig, SttEvent, SttFactory, SttF
 
 log = structlog.get_logger()
 
-MAX_FRAME_BYTES = 16000  # per-frame cap on stream_type=fast
-CLOSE_WAIT_S = 3.0
+MAX_FRAME_BYTES = 16000  # per-frame cap on stream_type=fast; longer audio is split into frames
+CLOSE_WAIT_S = 3.0  # how long close() waits for session.end, which carries the billed seconds
 
 Connect = Callable[[SttConfig], AbstractAsyncContextManager[Any]]
 
 
 def _sdk_connect(client: AsyncSarvamAI) -> Connect:
+    """Adapt the SDK's realtime connect call to our `Connect` shape, with manual endpointing."""
+
     def connect(cfg: SttConfig) -> AbstractAsyncContextManager[Any]:
         extra: dict[str, Any] = {"keyterms": json.dumps(list(cfg.keyterms))} if cfg.keyterms else {}
         return client.speech_to_text_realtime_streaming.connect(
@@ -52,6 +59,7 @@ class SarvamSttSession:
         self._begun = 0  # utterance ids stay unique across reconnects
 
     async def begin_utterance(self) -> None:
+        """Open the socket if needed, then send speech start. Reconnect happens here, not mid-utterance."""
         ws = self._ws or await self._open()
         await ws.send_realtime_speech_start(RealtimeSpeechStart())
         self._begun += 1
@@ -64,6 +72,7 @@ class SarvamSttSession:
             await self._ws.send_realtime_audio_input(RealtimeAudioInput(audio=b64))
 
     async def end_utterance(self) -> None:
+        """Tell Sarvam the speech is over, so it returns the final (manual endpointing, D-STT-2)."""
         if self._ws is not None:
             await self._ws.send_realtime_speech_end(RealtimeSpeechEnd())
 
@@ -72,6 +81,7 @@ class SarvamSttSession:
             yield ev
 
     async def close(self) -> None:
+        """Ask for session.end and wait briefly for the billed seconds, then drop the socket."""
         self.closed = True
         if self._ws is not None and self._reader is not None:
             with suppress(Exception):
@@ -97,6 +107,7 @@ class SarvamSttSession:
             await stack.aclose()
 
     async def _read(self, ws: Any, base_id: int) -> None:
+        """Read one socket until it ends, then report SttClosed with the billed seconds, if sent."""
         billed: float | None = None
         error: str | None = None
         try:
@@ -114,6 +125,7 @@ class SarvamSttSession:
                         break  # the server keeps the socket open after session.end
                     case "error":
                         log.warning("stt_provider_error", code=msg.code, fatal=msg.is_fatal)
+                        # a non-fatal error is logged and the socket stays up; a fatal one ends it
                         if msg.is_fatal:
                             error = msg.code
                             break
@@ -129,7 +141,8 @@ class SarvamSttSession:
 
 
 def sarvam_stt_factory(api_key: SecretStr, connect: Connect | None = None) -> SttFactory:
-    use = connect or _sdk_connect(AsyncSarvamAI(api_subscription_key=api_key.get_secret_value()))
+    """Build the factory that makes one STT session per call; `connect` replaces the SDK in tests."""
+    use =connect or _sdk_connect(AsyncSarvamAI(api_subscription_key=api_key.get_secret_value()))
 
     async def factory(cfg: SttConfig) -> SttSession:
         return SarvamSttSession(cfg, use)

@@ -28,6 +28,8 @@ from vap.services.runtime_prompt import CallerContext
 
 @dataclass
 class CallState:
+    """What a call knows between turns: the conversation, the active agent and the caller."""
+
     conversation_id: UUID
     user_id: UUID
     app: App
@@ -39,6 +41,8 @@ class CallState:
 
 @dataclass
 class TurnInput:
+    """What starts a turn: the caller's final text (or the greeting) and the timings measured before it."""
+
     text: str | None  # None is the greeting: it runs on GREETING_CUE, which is never stored
     kind: TurnKind
     utterance_id: int | None
@@ -71,6 +75,8 @@ class Segment:
 
 @dataclass
 class HandoffRecord:
+    """One transfer made during a turn, saved as a HandoffEvent."""
+
     from_agent_id: UUID
     to_agent_id: UUID
     issue_summary: str
@@ -80,6 +86,8 @@ class HandoffRecord:
 
 @dataclass
 class TurnResult:
+    """Everything a finished or cut-off turn produced, collected by the pipeline, saved by `close_turn`."""
+
     inp: TurnInput
     segments: list[Segment] = field(default_factory=list)
     handoffs: list[HandoffRecord] = field(default_factory=list)
@@ -104,6 +112,7 @@ async def load_turn_context(
 
 
 async def open_turn(session: AsyncSession, state: CallState, inp: TurnInput) -> AgentRun:
+    """Create the turn row and, for a caller turn, its user message, committed before the model runs."""
     turn = AgentRun(
         conversation_id=state.conversation_id,
         agent_id=state.active_agent_id,
@@ -123,6 +132,7 @@ async def open_turn(session: AsyncSession, state: CallState, inp: TurnInput) -> 
 async def record_stt_remainder(
     session: AsyncSession, settings: Settings, run_id: UUID, audio_ms: int, *, estimated: bool
 ) -> None:
+    """Bill STT audio that was sent after the last final to the turn it was spoken in."""
     if (turn := await session.get(AgentRun, run_id)) is None:
         return
     units = Units(audio_ms=audio_ms)
@@ -138,6 +148,8 @@ def _llm_units(seg: Segment) -> tuple[Units, bool]:
 
 
 def _usage_records(turn: AgentRun, result: TurnResult) -> list[UsageRecord]:
+    """One usage record per billed stage: STT audio, each agent's LLM pass, and each TTS text."""
+
     def rec(stage: Stage, model: str, units: Units, agent_id: UUID | None, estimated: bool) -> UsageRecord:
         return UsageRecord(turn.conversation_id, turn.id, agent_id, stage, model, units, estimated)
 
@@ -161,6 +173,7 @@ def _usage_records(turn: AgentRun, result: TurnResult) -> list[UsageRecord]:
 
 
 def turn_latency(result: TurnResult) -> TurnLatency:
+    """Latency figures of a turn, taken from the first LLM pass and the first TTS audio that exists."""
     llm = next((s.done for s in result.segments if s.done), None)
     return TurnLatency(
         eos_ms=result.inp.eos_ms,
@@ -173,7 +186,8 @@ def turn_latency(result: TurnResult) -> TurnLatency:
 
 
 def usage_items(events: list[UsageEvent]) -> list[UsageItem]:
-    fields = ("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "audio_ms", "chars")
+    """The TurnDone view of the ledger: only the non-zero units of each event."""
+    fields =("input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "audio_ms", "chars")
     return [
         UsageItem(
             stage=e.stage.value, model_id=e.model_id, estimated=e.estimated, cost_inr=e.cost_inr,
@@ -198,7 +212,7 @@ def _samples(conversation_id: UUID, result: TurnResult, first_turn: bool) -> lis
         return out
     agent_model, voice_model = first.agent.model_name, first.agent.voice["model"]
     if result.inp.kind is TurnKind.caller:
-        if lat.eos_ms is not None:
+        if lat.eos_ms is not None:  # the VAD silence wait, so it is filed under the VAD model
             out.append(sample(Stage.eos, VAD_MODEL_ID, lat.eos_ms))
         if lat.stt_ms is not None:
             out.append(sample(Stage.stt, STT_MODEL, lat.stt_ms))
@@ -262,6 +276,7 @@ async def _save_turn(
 async def close_turn(
     session: AsyncSession, settings: Settings, turn: AgentRun, result: TurnResult
 ) -> list[UsageEvent]:
+    """Save the turn, then record latency samples for completed turns only (a cut-off turn has no gap)."""
     turn, events = await _save_turn(session, settings, turn, result)
     conversation_id = turn.conversation_id
     if not result.interrupted:  # a cut-off turn has no meaningful response gap

@@ -23,12 +23,14 @@ SILENCE_S = 2.0
 
 
 async def main() -> None:
+    """Real Silero VAD and real STT on the fixture, streamed at real-time pace through AudioIn."""
     key = require_live("check_audio_in")
     with wave.open(str(FIXTURE)) as w:
+        # 2 s of silence after the speech: the gate needs it to close the utterance
         pcm = w.readframes(w.getnframes()) + bytes(int(SILENCE_S * 32000))
-    total_ms = len(pcm) // 32
+    total_ms = len(pcm) // 32  # 16 kHz, 16-bit mono: 32 bytes per millisecond
     guard = SpendGuard(Decimal("1"), max_audio_s=15, max_tts_chars=0, max_llm_calls=0)
-    guard.charge_stt(total_ms / 1000)  # worst case: everything forwarded
+    guard.charge_stt(total_ms / 1000)  # worst case: everything forwarded (the gate should forward less)
 
     gate = VadGate(VadConfig(0.5, 400, 700, 120), silero_prob())
     relay = AudioIn(gate, sarvam_stt_factory(SecretStr(key)), SttConfig("en-IN"))
@@ -51,6 +53,7 @@ async def main() -> None:
     await listener
     finals = [e for e in seen if isinstance(e, Final)]
     assert len(finals) == 1 and "account" in finals[0].text.lower(), f"events: {seen}"
+    # the silence tail must not be billed: STT should receive less than the whole file
     assert relay.forwarded_ms < total_ms, f"forwarded {relay.forwarded_ms} of {total_ms} ms"
     partials = sum(isinstance(e, Partial) for e in seen)
     print(

@@ -35,12 +35,15 @@ MAX_LLM_CALLS, MAX_TTS_CHARS = 2, 400
 
 
 async def main() -> None:
+    """One caller turn through run_turn with real Sarvam LLM and TTS, on a throwaway database."""
     key = SecretStr(require_live("check_turn"))
+    # the caps are charged up front, at their maximum, so the run cannot exceed them
     guard = SpendGuard(Decimal("1"), max_audio_s=0, max_tts_chars=MAX_TTS_CHARS, max_llm_calls=MAX_LLM_CALLS)
     guard.charge_llm(MAX_LLM_CALLS)
     guard.charge_tts(MAX_TTS_CHARS)
     settings = get_settings()
     base = make_url(settings.database_url)
+    # a scratch database keeps the live run away from the dev data; it is dropped in `finally`
     scratch = f"vap_scratch_{uuid4().hex[:8]}"
     admin = create_async_engine(base, isolation_level="AUTOCOMMIT")
     async with admin.connect() as conn:
@@ -69,7 +72,7 @@ async def main() -> None:
             await s.commit()
             for obj in (app, user, agent, conv):
                 await s.refresh(obj)
-        tracer = CallTracer(None, conv.id, "Riya")
+        tracer = CallTracer(None, conv.id, "Riya")  # no Langfuse; the tracer still redacts the name
         deps = TurnDeps(
             factory, settings, lambda a: make_chat_model(a, key), sarvam_tts_factory(key), tracer,
             time.monotonic,

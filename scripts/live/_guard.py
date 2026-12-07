@@ -18,10 +18,12 @@ LLM_INR_PER_CALL = Decimal("0.05")
 
 
 class SpendCapExceeded(Exception):
-    pass
+    """A live check tried to spend past its cap; the call was never made."""
 
 
 class SpendGuard:
+    """Running spend for one live check. Every `charge_*` is checked against the cap before the call."""
+
     def __init__(
         self, max_inr: Decimal, *, max_audio_s: float, max_tts_chars: int, max_llm_calls: int
     ) -> None:
@@ -31,26 +33,33 @@ class SpendGuard:
         self.spent_inr = Decimal("0")
 
     def _commit(self, cost: Decimal, over_cap: bool, what: str) -> None:
+        """Add the cost, or raise first: a call that would cross a cap is never made."""
         if over_cap or self.spent_inr + cost > self._max_inr:
             raise SpendCapExceeded(f"{what} would cross a cap (spent INR {self.spent_inr})")
         self.spent_inr += cost
 
     def charge_stt(self, seconds: float) -> None:
+        """Charge streamed audio seconds for STT (the billing unit, D-STT-4)."""
         over = self._audio_s + seconds > self._max_audio_s
         self._commit(STT_INR_PER_S * Decimal(str(seconds)), over, "stt")
         self._audio_s += seconds
 
     def charge_tts(self, chars: int) -> None:
+        """Charge TTS characters before they are sent."""
         self._commit(TTS_INR_PER_CHAR * chars, self._tts_chars + chars > self._max_tts_chars, "tts")
         self._tts_chars += chars
 
     def charge_llm(self, calls: int = 1) -> None:
+        """Charge LLM calls at the flat per-call estimate."""
         self._commit(LLM_INR_PER_CALL * calls, self._llm_calls + calls > self._max_llm_calls, "llm")
         self._llm_calls += calls
 
 
 def require_live(check_name: str) -> str:
-    """Return the Sarvam key only when VAP_LIVE=1; otherwise log a skip and exit 0."""
+    """Return the Sarvam key only when VAP_LIVE=1; otherwise log a skip and exit 0.
+
+    The key comes from the environment first, then from settings. It is never printed.
+    """
     if os.environ.get("VAP_LIVE") != "1":
         log.info(f"SKIP {check_name}", reason="VAP_LIVE is not 1")
         sys.exit(0)

@@ -12,11 +12,15 @@ _LAST_WORD = re.compile(r"[A-Za-z]+$")
 
 
 class SentenceChunker:
+    """Feeds streamed text in and gets whole sentences out, so TTS starts before the reply is finished."""
+
     def __init__(self, max_chars: int = 480) -> None:
+        # under the 500-char TTS limit with some margin; a longer run with no sentence end is cut here
         self._max = max_chars
         self._buf = ""
 
     def push(self, delta: str) -> list[str]:
+        """Add a text delta; return the sentences that are now complete."""
         self._buf += delta
         out: list[str] = []
         while (cut := self._next_cut()) is not None:
@@ -26,7 +30,8 @@ class SentenceChunker:
         return [t for s in out if (t := s.strip())]
 
     def flush(self) -> list[str]:
-        out = [t for s in self._buf.split("\n") if (t := s.strip())] if self._buf else []
+        """End of the reply: return what is left, split on newlines, and clear the buffer."""
+        out =[t for s in self._buf.split("\n") if (t := s.strip())] if self._buf else []
         self._buf = ""
         return out
 
@@ -40,6 +45,7 @@ class SentenceChunker:
                 return i + 1, 0
         if len(buf) <= self._max:
             return None
+        # no sentence end in time: cut at the last space so no word is split, or hard-cut if there is none
         space = buf.rfind(" ", 0, self._max)
         return (space, 1) if space > 0 else (self._max, 0)
 

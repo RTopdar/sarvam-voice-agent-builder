@@ -12,6 +12,7 @@ CONNECT_ATTEMPTS = 3
 
 
 def _is_transient(exc: BaseException) -> bool:
+    """True for errors worth another connect attempt: 429, 5xx, and socket or network errors."""
     if isinstance(exc, ApiError):  # a rejected handshake; a bad key stays bad
         return exc.status_code == 429 or (exc.status_code or 0) >= 500
     return isinstance(exc, OSError | WebSocketException)
@@ -25,4 +26,5 @@ def _is_transient(exc: BaseException) -> bool:
     reraise=True,
 )
 async def open_socket(stack: AsyncExitStack, connect: Callable[[], AbstractAsyncContextManager[Any]]) -> Any:
+    """Open a socket and register it on `stack` so the stack closes it. Only the connect is retried."""
     return await stack.enter_async_context(connect())

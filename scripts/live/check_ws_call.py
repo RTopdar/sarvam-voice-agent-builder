@@ -48,7 +48,11 @@ def ready_app(client: httpx.Client, api: str) -> str:
 
 
 async def run_call(base: str, token: str, app_id: str) -> list[dict]:
-    """ready, greeting turn.done, fixture audio, transcript.final, caller turn.done, end."""
+    """Drive one call over the socket and return every JSON event received.
+
+    Sequence: ready, greeting turn.done, fixture audio paced in real time, transcript.final, caller
+    turn.done, then `end`. Silence after the audio lets the VAD close the caller's utterance.
+    """
     url = base.replace("http", "ws", 1) + "/api/v1/ws/conversations"
     with wave.open(str(FIXTURE)) as w:
         pcm = w.readframes(w.getnframes())
@@ -80,12 +84,14 @@ async def run_call(base: str, token: str, app_id: str) -> list[dict]:
 
 
 def main() -> None:
+    """Run one live call against a running server and print its latency and spend."""
     require_live("check_ws_call")
     base = os.environ.get("BASE_URL", "http://localhost:8000").rstrip("/")
     email, password = os.environ.get("ADMIN_EMAIL"), os.environ.get("ADMIN_PASSWORD")
     if not email or not password:
         print("SKIP check_ws_call: set ADMIN_EMAIL and ADMIN_PASSWORD")
         return
+    # the server does the spending, so these are upper bounds charged up front for the whole call
     guard = SpendGuard(Decimal("1"), max_audio_s=8, max_tts_chars=300, max_llm_calls=4)
     guard.charge_stt(8)
     guard.charge_tts(300)
