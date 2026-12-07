@@ -292,11 +292,21 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
             state.app.history_window,
         )
         calls_used = await count_tool_calls(db, state.conversation_id)
-        turn = await open_turn(db, state, inp)
     result = TurnResult(inp)
-    tts = await deps.tts_factory(tts_config_for(agent, state.caller.language, settings.tts_sample_rate))
+    opening = asyncio.ensure_future(_open(deps, state, inp))
+    try:
+        turn = await asyncio.shield(opening)
+    except asyncio.CancelledError:
+        # the row may already be committed: wait for it, then close it as interrupted
+        with contextlib.suppress(Exception):
+            turn = await opening
+            result.interrupted = True
+            await asyncio.shield(_persist(deps, turn, result))
+        raise
+    tts: TtsSession | None = None
     completed = False
     try:
+        tts = await deps.tts_factory(tts_config_for(agent, state.caller.language, settings.tts_sample_rate))
         with deps.tracer.turn(turn.id, agent.name) as span:
             result.trace_id = span.trace_id
             run = _Turn(deps, state, inp, turn.id, tts, span, result, roster, history, calls_used)
@@ -318,8 +328,9 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
     finally:
         result.interrupted = not completed
         result.total_ms = int((clock() - started) * MS)
-        with contextlib.suppress(Exception):
-            await tts.close()
+        if tts is not None:
+            with contextlib.suppress(Exception):
+                await tts.close()
         events = []
         try:
             save = _persist(deps, turn, result)
@@ -331,6 +342,11 @@ async def run_turn(deps: TurnDeps, state: CallState, inp: TurnInput) -> Out:
         turn_id=turn.id, usage=usage_items(events), cost_inr=sum_cost(events),
         latency=turn_latency(result), interrupted=False,
     )  # fmt: skip
+
+
+async def _open(deps: TurnDeps, state: CallState, inp: TurnInput):  # noqa: ANN202
+    async with deps.session_factory() as db:
+        return await open_turn(db, state, inp)
 
 
 async def _persist(deps: TurnDeps, turn, result: TurnResult):  # noqa: ANN001, ANN202

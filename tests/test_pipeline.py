@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+from dataclasses import replace
 from decimal import Decimal
 
 import structlog
@@ -9,7 +10,7 @@ from tests.fakes.pipeline import TRANSFER_ARGS, SpyChat, caller_input, greeting_
 
 from vap.core.constants import APOLOGY_TEXT, FALLBACK_TEXT, STT_MODEL, VAD_MODEL_ID
 from vap.models import AgentRun, LatencySample, Message, ToolCall, UsageEvent
-from vap.models.enums import MessageRole, SampleSource, Stage, TurnKind
+from vap.models.enums import MessageRole, RunStatus, SampleSource, Stage, TurnKind
 from vap.repositories.conversations import count_tool_calls
 from vap.runtime import pipeline
 from vap.runtime.events import AgentTextDelta, AudioStart, AudioStop, ErrorEv, TurnDone
@@ -259,3 +260,53 @@ async def test_tool_cap_uses_persisted_tool_call_count(session_factory) -> None:
                            args_hash="h", idempotency_key=f"k{i}", status="ok", duration_ms=1))  # fmt: skip
         await s.commit()
         assert await count_tool_calls(s, rig.conv.id) == 3
+
+
+async def test_cancel_during_open_turn_closes_the_row(session_factory, monkeypatch) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    created, gate, real = asyncio.Event(), asyncio.Event(), pipeline.open_turn
+
+    async def slow(*args):  # noqa: ANN002, ANN202
+        turn = await real(*args)
+        created.set()
+        await gate.wait()
+        return turn
+
+    monkeypatch.setattr(pipeline, "open_turn", slow)
+
+    async def consume() -> None:
+        async for _ in rig.deps_run(rig.state(), caller_input()):
+            pass
+
+    task = asyncio.create_task(consume())
+    await created.wait()
+    task.cancel()
+    await asyncio.sleep(0.01)
+    gate.set()
+    await asyncio.gather(task, return_exceptions=True)
+    async with session_factory() as s:
+        run = (await s.execute(select(AgentRun))).scalar_one()
+    assert run.interrupted and run.status != RunStatus.running
+
+
+async def test_cancel_during_tts_connect_closes_the_row(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    entered = asyncio.Event()
+
+    async def hang(cfg):  # noqa: ANN001, ANN202
+        entered.set()
+        await asyncio.Event().wait()
+
+    deps = replace(rig.deps(), tts_factory=hang)
+
+    async def consume() -> None:
+        async for _ in pipeline.run_turn(deps, rig.state(), caller_input()):
+            pass
+
+    task = asyncio.create_task(consume())
+    await entered.wait()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    async with session_factory() as s:
+        run = (await s.execute(select(AgentRun))).scalar_one()
+    assert run.interrupted and run.status != RunStatus.running

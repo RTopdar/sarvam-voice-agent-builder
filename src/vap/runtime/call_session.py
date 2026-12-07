@@ -73,8 +73,7 @@ class CallSession:
         if self._reason is not None:
             return
         await self._audio_in.push(pcm)
-        playing = self.turn_running or self._clock() < self._playing_until
-        if playing and self._audio_in.speech_ms >= self._deps.settings.barge_in_min_speech_ms:
+        if self._agent_busy() and self._audio_in.speech_ms >= self._deps.settings.barge_in_min_speech_ms:
             await self._interrupt()
 
     async def wait_turn(self) -> None:
@@ -89,14 +88,24 @@ class CallSession:
             return
         self._reason = reason
         me = asyncio.current_task()
-        for task in self._background:
-            if task is not me:
-                task.cancel()
-        await self._cancel_turn()  # run_turn persists the cut-off turn itself
-        await self._audio_in.close()
-        await self._record_end(reason)
-        await self._send(CallEnded(reason=cast("CallReason", reason)))
-        self._closed.set_result(reason)
+        others = [t for t in self._background if t is not me]
+        for task in others:
+            task.cancel()
+        try:
+            await self._cancel_turn()  # run_turn persists the cut-off turn itself
+            with contextlib.suppress(Exception):
+                await self._audio_in.close()
+            await self._record_end(reason)
+            await self._send_quietly(CallEnded(reason=cast("CallReason", reason)))
+        finally:
+            await asyncio.gather(*others, return_exceptions=True)
+            self._closed.set_result(reason)
+
+    async def _send_quietly(self, ev: ServerEvent | bytes) -> None:
+        try:
+            await self._send(ev)
+        except Exception as exc:  # noqa: BLE001  # the client is gone; nothing else to tell it
+            log.warning("call.send_failed", error=type(exc).__name__)
 
     async def _record_end(self, reason: str) -> None:
         try:
@@ -112,18 +121,28 @@ class CallSession:
             log.error("call.record_end_failed", error=type(exc).__name__)
 
     def _start_turn(self, inp: TurnInput) -> None:
+        self._turn_id = None  # the previous turn's id must not label this turn's AudioStop
         self._turn = asyncio.create_task(self._run_turn(inp))
 
     async def _run_turn(self, inp: TurnInput) -> None:
         rate = self._deps.settings.tts_sample_rate
-        async with aclosing(run_turn(self._deps, self._state, inp)) as events:
-            async for ev in events:
-                if isinstance(ev, bytes):
-                    now = self._clock()
-                    self._playing_until = max(self._playing_until, now) + len(ev) / PCM16_BYTES / rate
-                elif isinstance(ev, AudioStart):
-                    self._turn_id = ev.turn_id
-                await self._send(ev)
+        try:
+            async with aclosing(run_turn(self._deps, self._state, inp)) as events:
+                async for ev in events:
+                    if isinstance(ev, bytes):
+                        now = self._clock()
+                        self._playing_until = max(self._playing_until, now) + len(ev) / PCM16_BYTES / rate
+                    elif isinstance(ev, AudioStart):
+                        self._turn_id = ev.turn_id
+                    await self._send(ev)
+        except Exception as exc:  # noqa: BLE001  # one bad turn must not hang or kill the call
+            log.error("call.turn_failed", error=type(exc).__name__)
+            await self._send_quietly(ErrorEv(code="internal", message="The turn failed"))
+            if self._turn_id is not None:
+                await self._send_quietly(AudioStop(turn_id=self._turn_id, reason="done"))
+
+    def _agent_busy(self) -> bool:
+        return self.turn_running or self._clock() < self._playing_until
 
     async def _cancel_turn(self) -> None:
         task = self._turn
@@ -139,6 +158,13 @@ class CallSession:
             await self._send(AudioStop(turn_id=self._turn_id, reason="barge_in"))
 
     async def _read_events(self) -> None:
+        try:
+            await self._dispatch_events()
+        except Exception as exc:  # noqa: BLE001
+            log.error("call.reader_failed", error=type(exc).__name__)
+            await self.end("server_error")
+
+    async def _dispatch_events(self) -> None:
         async for ev in self._audio_in.events():
             match ev:
                 case SpeechBegan():
@@ -156,7 +182,7 @@ class CallSession:
 
     async def _on_final(self, ev: Final) -> None:
         await self._send(TranscriptFinal(utterance_id=ev.utterance_id, text=ev.text, language=ev.language))
-        if self.turn_running or self._clock() < self._playing_until:
+        if self._agent_busy():
             await self._interrupt()  # a full utterance always takes the floor
         forwarded = self._audio_in.forwarded_ms
         inp = TurnInput(
@@ -178,6 +204,8 @@ class CallSession:
                 async with asyncio.timeout(self._deps.settings.voice_idle_timeout_s):
                     await self._heard.wait()
             except TimeoutError:
+                if self._agent_busy() or self._audio_in.in_speech:
+                    continue  # a long answer or a long caller turn is not silence
                 await self.end("idle")
                 return
             self._heard.clear()

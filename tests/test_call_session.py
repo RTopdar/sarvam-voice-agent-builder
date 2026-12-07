@@ -1,16 +1,26 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import replace
+from uuid import uuid4
 
 from sqlmodel import col, select
 from tests.fakes.chat import content, usage
-from tests.fakes.pipeline import SpyChat, make_rig
+from tests.fakes.pipeline import SpyChat, greeting_input, make_rig
 
 from vap.core.config import get_settings
 from vap.models import Conversation, Message, UsageEvent
 from vap.models.enums import Stage
 from vap.runtime.call_session import CallSession
-from vap.runtime.events import AudioStart, AudioStop, CallEnded, ErrorEv, Ready, TranscriptFinal, TurnDone
+from vap.runtime.events import (
+    AudioStart,
+    AudioStop,
+    CallEnded,
+    ErrorEv,
+    Ready,
+    SpeechStart,
+    TranscriptFinal,
+    TurnDone,
+)
 from vap.voice.audio_in import AudioIn
 from vap.voice.protocols import SttConfig, SttSession
 from vap.voice.stubs import StubStt
@@ -64,6 +74,15 @@ class Call:
             self.changed.set()
 
         self.session = CallSession(deps, rig.state(), ai, send)
+
+    def fail_on(self, *types: type) -> None:
+        async def send(ev) -> None:  # type: ignore[no-untyped-def]
+            if isinstance(ev, types):
+                raise ConnectionError("socket closed")
+            self.sent.append(ev)
+            self.changed.set()
+
+        self.session._send = send  # noqa: SLF001
 
     async def speak(self, frames: int, tick: float = FRAME_S) -> None:
         for _ in range(frames):
@@ -222,6 +241,8 @@ async def test_idle_timeout_ends_call(session_factory) -> None:
     rig = await make_rig(session_factory, HELLO, HELLO)
     call = Call(rig, session_factory, voice_idle_timeout_s=1)
     await call.session.start()
+    await call.session.wait_turn()
+    call.clock.now += 60  # greeting playback is over
     assert await asyncio.wait_for(call.session.wait_closed(), 3) == "idle"
 
 
@@ -239,3 +260,54 @@ async def test_end_is_idempotent_and_records_duration(session_factory) -> None:
         conv = (await s.execute(select(Conversation))).scalar_one()
     assert (conv.ended_reason, conv.duration_ms) == ("client_end", 12500)
     assert conv.ended_at is not None
+
+
+async def test_barge_in_before_audio_start_sends_no_stale_turn_id(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    call.session._turn_id = uuid4()  # noqa: SLF001  # left over from the previous turn
+    call.session._start_turn(greeting_input())  # noqa: SLF001
+    await call.session._interrupt()  # noqa: SLF001
+    assert not call.kinds(AudioStop)
+    await call.session.end("client_end")
+
+
+async def test_send_failing_at_call_end_still_resolves_wait_closed(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.fail_on(CallEnded)
+    await call.session.end("client_end")
+    assert await asyncio.wait_for(call.session.wait_closed(), 1) == "client_end"
+
+
+async def test_send_failure_in_turn_does_not_hang_the_call(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    call.fail_on(bytes)
+    await call.session.start()
+    await asyncio.wait_for(call.session.wait_turn(), 2)
+    assert [e.code for e in call.kinds(ErrorEv)] == ["internal"]
+    assert not call.session.turn_running
+    await call.session.end("client_end")
+
+
+async def test_event_reader_failure_ends_call_with_server_error(session_factory) -> None:
+    rig = await make_rig(session_factory, HELLO, HELLO)
+    call = Call(rig, session_factory)
+    await call.session.start()
+    await call.session.wait_turn()
+    call.fail_on(SpeechStart)
+    call.clock.now += 60
+    call.talk(0, 12)
+    await call.speak(14)
+    assert await asyncio.wait_for(call.session.wait_closed(), 3) == "server_error"
+    assert call.kinds(CallEnded)[0].reason == "server_error"
+
+
+async def test_long_agent_monologue_is_not_idle(session_factory) -> None:
+    call = await _barge_in_call(session_factory, voice_idle_timeout_s=1)
+    await asyncio.sleep(1.5)  # the turn is still running: the agent is talking, not the caller
+    assert not call.kinds(CallEnded) and call.session.turn_running
+    await call.session.end("client_end")
