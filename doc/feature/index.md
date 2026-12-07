@@ -81,6 +81,7 @@ OKF (Open Knowledge Format v0.2) bundle. Each file below is one concept document
 - [web_call_client](/doc/feature/web_call_client.md) — browser mic capture, PCM player, call socket, state machine, transcript reducer
 - [web_talk_page](/doc/feature/web_talk_page.md) — "Talk to an agent" page: picker, live transcript, status line, latency chips
 - [api_conversations](/doc/feature/api_conversations.md) — conversation history read API, user and admin
+- [infra_voice_checks](/doc/feature/infra_voice_checks.md) — voice e2e test, WebSocket smoke step, capped live-check runner
 - [service_ledger](/doc/feature/service_ledger.md) — INR cost computation and usage ledger
 - [service_latency_probe](/doc/feature/service_latency_probe.md) — streamed TTFT probes
 - [api_deps](/doc/feature/api_deps.md) — session, settings, current user

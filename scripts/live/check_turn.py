@@ -91,6 +91,7 @@ async def main() -> None:
             stages = {e.stage for e in (await s.execute(select(UsageEvent))).scalars()}
             assert {Stage.llm, Stage.tts} <= stages, f"usage stages: {stages}"
         print(f"audio_bytes={audio_bytes} cost_inr={done.cost_inr} latency={done.latency}")
+        print(f"spent_inr={guard.spent_inr}")
         print("PASS check_turn")
     finally:
         await engine.dispose()

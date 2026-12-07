@@ -1,8 +1,10 @@
 """API smoke test of the admin flow against a running server. See scripts/README.md."""
 
+import asyncio
 import os
 import secrets
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -28,11 +30,36 @@ def step(name: str, resp: httpx.Response, expect: int, extra: str = "") -> bool:
     return ok
 
 
+def ws_main(email: str, password: str) -> int:
+    """`--ws`: one call over the WebSocket. The server picks the providers; SMOKE_LIVE=1 labels it live."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from scripts.live.check_ws_call import ready_app, run_call
+
+    label = "live" if os.environ.get("SMOKE_LIVE") == "1" else "stub"
+    client = httpx.Client(timeout=30)
+    try:
+        r = client.post(f"{API}/auth/login", data={"username": email, "password": password})
+        if not step("login", r, 200):
+            return 1
+        token = r.json()["access_token"]
+        client.headers["Authorization"] = f"Bearer {token}"
+        events = asyncio.run(run_call(BASE, token, ready_app(client, API)))
+        final = next(e for e in events if e["type"] == "transcript.final")
+        is_stub = final["text"] == "stub transcript"
+        report(f"ws call ({label})", is_stub == (label == "stub"), f"transcript={final['text']!r}")
+    except Exception as exc:  # noqa: BLE001  # a smoke step reports, never tracebacks
+        report(f"ws call ({label})", False, f"{type(exc).__name__}: {exc}"[:200])
+    print(f"\n{'FAILED' if failures else 'OK'}: {failures} failure(s)")
+    return 1 if failures else 0
+
+
 def main() -> int:
     email, password = os.environ.get("ADMIN_EMAIL"), os.environ.get("ADMIN_PASSWORD")
     if not email or not password:
         print("Set ADMIN_EMAIL and ADMIN_PASSWORD (the admin printed by scripts/dev.sh).", file=sys.stderr)
         return 2
+    if "--ws" in sys.argv[1:]:
+        return ws_main(email, password)
     suffix = secrets.token_hex(3)
     client = httpx.Client(timeout=30)
     created: dict[str, str] = {}
