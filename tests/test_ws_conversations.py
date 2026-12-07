@@ -182,9 +182,13 @@ async def test_malformed_json_gets_bad_message(env: Env) -> None:
 async def test_oversize_frame_closes_4413(env: Env) -> None:
     env.tune(voice_max_frame_bytes=1000)
     async with connect(env.app, PATH) as conn:
-        await ready(conn, env)
+        ev = await ready(conn, env)
+        await until(conn, "turn.done")  # cancelling a mid-write greeting drops the in-memory sqlite DB
         await conn.send_bytes(bytes(1001))
         assert await conn.closed() == 4413
+    async with env.factory() as s:
+        conv = await s.get(Conversation, UUID(ev["conversation_id"]))
+    assert conv is not None and conv.ended_reason == "client_end"
 
 
 async def test_concurrent_call_limit_closes_4429(env: Env) -> None:

@@ -114,7 +114,7 @@ async def _receive_loop(ws: WebSocket, session: CallSession, auth: _Auth, settin
             return 1000, "client_end"
         data, text = msg.get("bytes"), msg.get("text")
         if len(data if data is not None else (text or "").encode()) > settings.voice_max_frame_bytes:
-            return 4413, "server_error"
+            return 4413, "client_end"  # CallReason has no value for a client protocol fault
         if data is not None:
             await session.on_audio(data)
             continue

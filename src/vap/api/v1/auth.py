@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 
 from vap.api.deps import SessionDep, SettingsDep
-from vap.api.rate_limit import limit_auth
+from vap.api.rate_limit import limit_auth, limit_refresh
 from vap.schemas.user import RefreshRequest, TokenPair, UserCreate, UserRead
 from vap.services import auth_service
 
@@ -48,7 +48,7 @@ async def login(
         raise _unauthorized(exc) from exc
 
 
-@router.post("/refresh", response_model=TokenPair)
+@router.post("/refresh", response_model=TokenPair, dependencies=[Depends(limit_refresh)])
 async def refresh(data: RefreshRequest, session: SessionDep, settings: SettingsDep) -> TokenPair:
     """Exchange a refresh token for a new token pair. The old refresh token stops working.
     Reusing an old one signs out every session of that user.

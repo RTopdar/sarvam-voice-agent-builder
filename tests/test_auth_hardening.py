@@ -91,6 +91,17 @@ async def test_auth_endpoints_rate_limited_429(client: AsyncClient, path: str) -
     assert statuses[10] == 429
 
 
+async def test_refresh_rate_limited_above_login_limit(client: AsyncClient) -> None:
+    client._transport.app.state.settings = _settings(rate_limit_enabled=True)  # type: ignore[attr-defined]
+    statuses = [
+        (await client.post(REFRESH, json={"refresh_token": "junk"})).status_code
+        for _ in range(rate_limit.REFRESH_MAX_HITS + 1)
+    ]
+    assert rate_limit.REFRESH_MAX_HITS > rate_limit.MAX_HITS
+    assert set(statuses[:-1]) == {401}
+    assert statuses[-1] == 429
+
+
 async def test_refresh_race_loser_is_rejected_and_family_revoked(
     client: AsyncClient,
     session: AsyncSession,

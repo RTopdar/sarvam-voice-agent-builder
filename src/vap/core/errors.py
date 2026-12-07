@@ -2,6 +2,7 @@
 {"error": {code, message, retryable, request_id}} plus a top-level "detail" kept for older clients.
 Transient database trouble becomes a 503 with Retry-After."""
 
+import re
 from collections.abc import Mapping
 from uuid import uuid4
 
@@ -24,7 +25,7 @@ BUSY_MESSAGE = "The service is temporarily busy. Please try again in a moment."
 _HTTP_CODES = {
     400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
     405: "method_not_allowed", 409: "conflict", 422: "validation_error", 429: "rate_limited",
-    502: "bad_gateway",
+    502: "bad_gateway", 503: "service_unavailable",
 }  # fmt: skip
 
 
@@ -48,10 +49,15 @@ def is_transient(exc: BaseException) -> bool:
     return isinstance(exc, DBAPIError) and sqlstate(exc) in RETRYABLE_SQLSTATES
 
 
+def safe_request_id(raw: str | None) -> str:
+    """The caller's request id if it is safe to log and echo, else a new one."""
+    return raw if raw and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", raw) else uuid4().hex
+
+
 def _request_id(request: Request) -> str:
     """Return the request id bound by the middleware, else the caller's header, else a new id."""
     bound = structlog.contextvars.get_contextvars().get("request_id")
-    return str(bound or request.headers.get("x-request-id") or uuid4().hex)
+    return str(bound or safe_request_id(request.headers.get("x-request-id")))
 
 
 def _respond(
@@ -84,7 +90,7 @@ def register_error_handlers(app: FastAPI) -> None:
         message = exc.detail if isinstance(exc.detail, str) else "Request failed"
         code = _HTTP_CODES.get(exc.status_code, "server_error" if exc.status_code >= 500 else "error")
         return _respond(
-            request, exc.status_code, code, message, retryable=exc.status_code == 429,
+            request, exc.status_code, code, message, retryable=exc.status_code in (429, 503),
             headers=exc.headers, detail=exc.detail,
         )  # fmt: skip
 

@@ -5,7 +5,7 @@ import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, datetime
 
 import httpx
 import structlog
@@ -139,7 +139,7 @@ async def list_options(
     and its warnings.
     """
     result = await catalog.get(refresh)
-    today = date.today()
+    today = datetime.now(UTC).date()  # same day as ledger_service
     options = []
     for model in result.models:
         prices = await active_prices(session, model.id, today, settings.sarvam_plan_tier)

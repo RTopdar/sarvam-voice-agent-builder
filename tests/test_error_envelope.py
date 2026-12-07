@@ -50,6 +50,7 @@ def test_error_envelope_shape() -> None:
         (NoResultFound(), 404, "not_found", None),
         (HTTPException(418, "teapot"), 418, "error", None),
         (RuntimeError("secret internals"), 500, "internal_error", None),
+        (HTTPException(503, "Tokenizer unavailable"), 503, "service_unavailable", None),
     ],
 )
 async def test_handlers_return_envelope(boom, exc, status, code, retry_after) -> None:  # noqa: ANN001
@@ -61,6 +62,7 @@ async def test_handlers_return_envelope(boom, exc, status, code, retry_after) ->
     assert set(body["error"]) == ENVELOPE_KEYS
     assert body["error"]["code"] == code
     assert body["error"]["request_id"] == "rid-1"
+    assert body["error"]["retryable"] is (status == 503)
     assert body["detail"] == body["error"]["message"]
     assert r.headers.get("retry-after") == retry_after
     assert "secret internals" not in r.text
@@ -98,3 +100,19 @@ async def test_admin_endpoint_db_failure_never_bare_500(
     r = await client.post("/api/v1/admin/prices", json=PRICE, headers=admin_headers)
     assert r.status_code == status
     assert r.json()["error"]["code"] == code
+
+
+@pytest.mark.parametrize("bad", ["a" * 65, "has space", "semi;colon", ""])
+@pytest.mark.parametrize("path", ["/nope", "/boom"])
+async def test_unsafe_request_id_is_replaced(boom, bad: str, path: str) -> None:  # noqa: ANN001
+    app, c = boom
+    app.add_api_route("/boom", _raiser(RuntimeError("x")))
+    r = await c.get(path, headers={"x-request-id": bad})
+    rid = r.json()["error"]["request_id"] if path == "/boom" else r.headers["x-request-id"]
+    assert rid != bad and len(rid) == 32
+
+
+async def test_safe_request_id_is_echoed(boom) -> None:  # noqa: ANN001
+    _, c = boom
+    rid = "Ab.9_-" + "x" * 58
+    assert (await c.get("/nope", headers={"x-request-id": rid})).headers["x-request-id"] == rid

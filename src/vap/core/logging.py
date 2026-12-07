@@ -7,13 +7,16 @@ from typing import Any
 
 import structlog
 
-# matched as substrings of the key name, so a key such as input_tokens is masked too
+# matched as substrings of the key name
 _SENSITIVE = ("password", "token", "secret", "authorization", "api_key", "cookie")
 
 
 def _redact(_: Any, __: str, event_dict: MutableMapping[str, Any]) -> MutableMapping[str, Any]:
     """structlog processor: masks sensitive top-level keys in each log event."""
-    for key in event_dict:
+    for key, value in event_dict.items():
+        # token counts are numbers; anything else under a *_tokens key may be a secret
+        if key.lower().endswith("_tokens") and (value is None or isinstance(value, int)):
+            continue
         if any(s in key.lower() for s in _SENSITIVE):
             event_dict[key] = "***"
     return event_dict

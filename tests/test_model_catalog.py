@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path
 
 import httpx
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vap.core.config import get_settings
 from vap.models.enums import PriceUnit
 from vap.seed.prices import seed_prices
+from vap.services import model_catalog
 from vap.services.model_catalog import CatalogUnavailable, ModelCatalog, list_options
 
 PAYLOAD = json.loads((Path(__file__).parent / "fixtures" / "sarvam_models_v2.json").read_text())
@@ -229,3 +231,22 @@ async def test_fetch_does_not_retry_4xx() -> None:
     with pytest.raises(CatalogUnavailable):
         await make(upstream).get()
     assert upstream.calls == 1
+
+
+async def test_prices_are_looked_up_on_the_utc_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "Clock":
+            assert tz is UTC
+            return cls(2030, 1, 2, tzinfo=UTC)
+
+    days: list[date] = []
+
+    async def spy(_session: object, _model: str, day: date, _tier: str) -> dict:  # type: ignore[type-arg]
+        days.append(day)
+        return {}
+
+    monkeypatch.setattr(model_catalog, "datetime", Clock, raising=False)
+    monkeypatch.setattr(model_catalog, "active_prices", spy)
+    await list_options(None, make(Upstream()), get_settings(), False)  # type: ignore[arg-type]
+    assert set(days) == {date(2030, 1, 2)}

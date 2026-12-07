@@ -2,12 +2,13 @@
 Langfuse span, and logs one line per request."""
 
 import time
-from uuid import uuid4
 
 import structlog
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
+
+from vap.core.errors import safe_request_id
 
 log = structlog.get_logger()
 # health and API-doc routes are left out of Langfuse tracing
@@ -19,7 +20,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         # a caller may send its own id; it is echoed back so client and server logs can be matched
-        request_id = request.headers.get("x-request-id") or uuid4().hex
+        request_id = safe_request_id(request.headers.get("x-request-id"))
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(
             request_id=request_id, method=request.method, path=request.url.path
